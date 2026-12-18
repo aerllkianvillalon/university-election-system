@@ -14,6 +14,12 @@ chk "least privilege: app_api cannot read 5 protected tables" "$(n 'PASS app_api
 chk "lifecycle: gates, two-admin approval, freeze auto-lift" "$(n 'PASS lifecycle' $T/e2e)" 1
 dropdb --if-exists evlab 2>/dev/null; createdb evlab; for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 evlab -f $f >/dev/null 2>&1 || echo "migration $f failed"; done
 psql -X -q -v ON_ERROR_STOP=1 evlab -f db/tests/lab.sql > $T/lab 2>&1; chk "lab sessions: all rejection paths" "$(n 'PASS lab' $T/lab)" 1
+dropdb --if-exists evfr 2>/dev/null; createdb evfr; for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 evfr -f $f >/dev/null 2>&1 || echo "migration $f failed"; done
+TD=bad; psql -X -q -v ON_ERROR_STOP=1 evfr -f db/tests/turnout_details.sql > $T/td 2>&1 && TD=ok; chk "turnout by group and hour, voter lookup is logged" "$TD" ok
+MB=bad; psql -X -q -v ON_ERROR_STOP=1 evfr -f db/tests/members.sql > $T/mb 2>&1 && MB=ok; chk "members: returning students keep accounts, erasure keeps turnout" "$MB" ok
+FR=bad; psql -X -q -v ON_ERROR_STOP=1 evfr -f db/tests/first_run.sql > $T/fr 2>&1 && FR=ok; chk "first run: once only, two admins, locked afterwards" "$FR" ok
+node --test packages/count/core.test.mjs > $T/cnt 2>&1; chk "browser count: counting, chain check, refusals" "$(n '^# fail 0' $T/cnt)" 1
+node --test server/firstrun.test.mjs > $T/frjs 2>&1; chk "first run: setup key and slug helpers" "$(n '^# fail 0' $T/frjs)" 1
 bash server/cli-test.sh > $T/cli 2>&1;       chk "ceremony+tally: verify, tally, signature" "$(n 'OK chain main: 7|OK tallied 7|OK results signature valid' $T/cli)" 3
 chk "ceremony+tally: 6 negative cases rejected" "$(n "^FAIL" $T/cli)" 6
 bash server/vectors-test.sh > $T/vec 2>&1;   chk "chain vectors: SQL and JS agree" "$(n '^OK' $T/vec)" 2

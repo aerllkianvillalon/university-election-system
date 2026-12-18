@@ -6,6 +6,7 @@ import { Eye, EyeOff, LogOut } from 'lucide-react';
 import { qrSvg } from '../../lib/qr';
 import { ActionLink, Button, Card, Eyebrow, StatCard, StatusPill } from '../../components/ui/Primitives';
 import { formatWhen } from '../../lib/api/client';
+import { TurnoutPanels } from './TurnoutPanels';
 import { ACTIONS, explain, staff, type ActionName, type AuditCheck, type AuditEntry, type Call, type Done, type Pending, type Person, type PersonRequest, type Readiness, type SetupOverview, type Scope, type ResultsStatus, type Revealed, type StaffElection, type StaffMe, type SupportRow, type Turnout } from '../../lib/api/staff';
 
 
@@ -135,8 +136,14 @@ const INFO: Record<ActionName, { label: string; effect: string; final: boolean }
   certify: { label: 'Certify the results', effect: 'The counts become public to everyone. This cannot be undone.', final: true },
 };
 const label = (a: string, p?: { minutes?: number }) => a in INFO ? INFO[a as ActionName].label + (a === 'extend' && p?.minutes ? ` by ${p.minutes} minutes` : '') : a;
+// "1 d 4 h left", "35 min left": how long voting still runs, for the overview
+function timeLeft(iso: string | null): string {
+  const ms = iso ? Date.parse(iso) - Date.now() : NaN; if (!Number.isFinite(ms)) return ''; if (ms <= 0) return 'closing time has passed';
+  const m = Math.floor(ms / 60000), d = Math.floor(m / 1440), h = Math.floor((m % 1440) / 60);
+  return d ? `${d} d ${h} h left` : h ? `${h} h ${m % 60} min left` : `${m} min left`;
+}
 const h2 = { font: '700 20px var(--display)', margin: '0 0 12px' } as const;
-const Section = ({ id, eyebrow, title, children }: { id: string; eyebrow: string; title: string; children: ReactNode }) => <section id={id} aria-labelledby={`${id}-h`} className="home-section"><Eyebrow>{eyebrow}</Eyebrow><h2 id={`${id}-h`} style={h2}>{title}</h2>{children}</section>;
+const Section = ({ id, eyebrow, title, children }: { id: string; eyebrow: string; title: string; children: ReactNode }) => <section id={id} aria-labelledby={`${id}-h`} className="home-section"><Eyebrow>{eyebrow.replace(/^\d+ · /, '')}</Eyebrow><h2 id={`${id}-h`} style={h2}>{title}</h2>{children}</section>;
 
 // What the committee and auditors can read: who did what, newest first. Each row commits to the one before it, so "Check the chain" proves nothing was removed or edited.
 function AuditLog() {
@@ -217,15 +224,28 @@ export const StaffConsole = () => <Console />;
 
 function Summary() {
   const { election: e, tick, fail } = useContext(Ctx); const [ready, setReady] = useState<Readiness | null>(null); const [turn, setTurn] = useState<Turnout | null>(null);
-  useEffect(() => { let on = true; void Promise.all([staff.readiness(e.id), staff.turnout(e.id)]).then(([a, b]) => { if (!on) return; a.ok ? setReady(a.data) : fail(a); b.ok ? setTurn(b.data) : fail(b); }); return () => { on = false; }; }, [e.id, tick, fail]);
+  const [updated, setUpdated] = useState<Date | null>(null);
+  // Loads on arrival and after every action; while voting is open it also refreshes by itself every 30 seconds (not in a hidden tab), so turnout can be watched without reloading.
+  useEffect(() => {
+    let on = true;
+    const load = () => void Promise.all([staff.readiness(e.id), staff.turnout(e.id)]).then(([a, b]) => { if (!on) return; a.ok ? setReady(a.data) : fail(a); b.ok ? setTurn(b.data) : fail(b); if (a.ok && b.ok) setUpdated(new Date()); });
+    load(); const t = e.status === 'OPEN' ? window.setInterval(() => { if (!document.hidden) load(); }, 30_000) : 0;
+    return () => { on = false; if (t) window.clearInterval(t); };
+  }, [e.id, e.status, tick, fail]);
   const cast = (turn?.online ?? 0) + (turn?.lab ?? 0);
+  const pct = turn?.eligible ? Math.min(100, Math.round((cast / turn.eligible) * 100)) : 0;
+  const checks = [...(ready?.checks ?? [])].sort((x, y) => Number(x.ok) - Number(y.ok));   // what still needs doing comes first
+  const left = e.status === 'OPEN' ? timeLeft(e.closesAt) : '';
   return <Section id="summary" eyebrow="01 · Summary" title="Where the election stands"><Card>
     <p className="next-step"><strong>What to do next</strong><span>{((NEXT[e.status] ?? 'Nothing to do right now.').replace(/^./, (c) => c.toUpperCase()))}{e.paused ? ' Voting is paused: resume it when ready.' : ''}{e.frozen ? ' Voting is frozen: see Approvals.' : ''}</span></p>
-    <p style={{ color: 'var(--muted)', fontSize: 13 }}>Opens {formatWhen(e.opensAt) || 'not set'} · Closes {formatWhen(e.closesAt) || 'not set'}{e.certifiedAt ? ` · Certified ${formatWhen(e.certifiedAt)}` : ''}</p>
+    <p style={{ color: 'var(--muted)', fontSize: 13 }}>Opens {formatWhen(e.opensAt) || 'not set'} · Closes {formatWhen(e.closesAt) || 'not set'}{left ? ` (${left})` : ''}{e.certifiedAt ? ` · Certified ${formatWhen(e.certifiedAt)}` : ''}</p>
     <div className="admin-grid"><StatCard label="Eligible voters" value={(turn?.eligible ?? 0).toLocaleString()} /><StatCard label="Voted online" value={(turn?.online ?? 0).toLocaleString()} /><StatCard label="Voted in a lab" value={(turn?.lab ?? 0).toLocaleString()} /><StatCard label="Turnout" value={turn?.eligible ? `${Math.round((cast / turn.eligible) * 100)}%` : '—'} note="Counts only. No choices are visible." /></div>
-    <h3 style={{ margin: '18px 0 8px' }}>Readiness checks</h3>
-    <ul className="readiness-list">{ready?.checks.map((c) => <li key={c.name}><span aria-hidden="true">{c.ok ? '✓' : '✗'}</span> <span>{CHECKS[c.name] ?? c.name}</span> <strong>{c.ok ? 'Done' : 'Not done'}</strong>{!c.ok && c.detail ? <small> · {c.detail}</small> : null}</li>)}</ul>
-  </Card></Section>;
+    {turn?.eligible ? <div className="turnout-bar" role="img" aria-label={`${cast.toLocaleString()} of ${turn.eligible.toLocaleString()} eligible voters have voted (${pct}%)`}><span style={{ width: `${pct}%` }} /></div> : null}
+    {updated && e.status === 'OPEN' && <p className="updated-at" aria-live="off">Updated {updated.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Refreshes every 30 seconds.</p>}
+    <h3 style={{ margin: '18px 0 8px' }}>Readiness checks{ready && <small className="check-count"> {ready.checks.filter((c) => c.ok).length} of {ready.checks.length} done</small>}</h3>
+    <ul className="readiness-list">{checks.map((c) => <li key={c.name} className={c.ok ? 'ok' : 'bad'}><span aria-hidden="true">{c.ok ? '✓' : '✗'}</span> <span>{CHECKS[c.name] ?? c.name}</span> <strong>{c.ok ? 'Done' : 'Not done'}</strong>{!c.ok && c.detail ? <small> · {c.detail}</small> : null}</li>)}</ul>
+  </Card>
+    {(e.status === 'OPEN' || e.status === 'CLOSED' || e.status === 'TALLIED' || e.status === 'CERTIFIED') && <TurnoutPanels e={e} tick={tick} />}</Section>;
 }
 
 type Confirm = { kind: 'request'; action: ActionName } | { kind: 'approve'; id: string; action: ActionName } | { kind: 'freeze' } | { kind: 'ratify' };
@@ -278,7 +298,7 @@ function parseRoll(text: string): { rows: { studentId: string; email?: string; a
   const emailAt = head ? head.findIndex((h, i) => i > 0 && /^e-?mail/.test(h)) : 1; const attrCols = head ? head.map((h, i) => ({ h, i })).filter(({ h, i }) => i > 0 && i !== emailAt && h).slice(0, 10) : [];
   lines.forEach((line, i) => { if (head && i === 0) { skipped++; return; } const cells = split(line);
     const id = cells[0]; if (!id) { skipped++; return; } if (seen.has(id)) { dupes.push(id); return; } seen.add(id); const email = emailAt > 0 ? cells[emailAt] : undefined;
-    const attrs: Record<string, string> = {}; attrCols.forEach(({ h, i: ci }) => { const v = (cells[ci] ?? '').trim(); if (v) attrs[h] = v.slice(0, 80); });
+    const attrs: Record<string, string> = {}; attrCols.forEach(({ h, i: ci }) => { const v = (cells[ci] ?? '').trim(); if (v) attrs[/^graduation[ _-]?year$/.test(h) ? 'graduationYear' : h] = v.slice(0, 80); });
     rows.push({ studentId: id, ...(email ? { email } : {}), ...(Object.keys(attrs).length ? { attrs } : {}) }); });
   return { rows, dupes, skipped, columns: attrCols.map((c) => c.h) };
 }
@@ -291,12 +311,24 @@ function Setup() {
   const bad = (r: Extract<Call<unknown>, { ok: false }>) => r.code === 'SESSION_ENDED' ? fail(r) : say('err', r.message);
   if (!o) return <Section id="setup" eyebrow="Set up the election" title="Setup"><p role="status">Loading…</p></Section>;
   const editable = o.status === 'DRAFT' || o.status === 'CONFIGURED', timesOpen = editable || o.status === 'LOCKED';
-  const steps = [o.opensAt && o.closesAt, o.positions.length > 0 && o.positions.every((p) => p.candidates.length > 0), o.rollCount > 0, o.rollCount > 0 && o.withoutVoucher === 0, o.electionKeySet && o.signingKeySet];
-  const left = steps.filter((s) => !s).length;
+  const nCand = o.positions.reduce((n, p) => n + p.candidates.length, 0), noCand = o.positions.filter((p) => p.candidates.length === 0).length;
+  const steps: { name: string; done: boolean; detail: string }[] = [
+    { name: 'Voting times', done: !!(o.opensAt && o.closesAt), detail: o.opensAt && o.closesAt ? `Opens ${formatWhen(o.opensAt)}, closes ${formatWhen(o.closesAt)}` : 'Choose when voting opens and closes' },
+    { name: 'Positions and candidates', done: o.positions.length > 0 && noCand === 0, detail: o.positions.length === 0 ? 'Add the positions people will vote for' : noCand > 0 ? `${noCand} position${noCand === 1 ? '' : 's'} still without candidates` : `${o.positions.length} position${o.positions.length === 1 ? '' : 's'}, ${nCand} candidate${nCand === 1 ? '' : 's'}` },
+    { name: 'Voter roll', done: o.rollCount > 0, detail: o.rollCount > 0 ? `${o.rollCount} student${o.rollCount === 1 ? '' : 's'} can vote` : 'Paste the list of students who can vote' },
+    { name: 'Voucher codes', done: o.rollCount > 0 && o.withoutVoucher === 0, detail: o.rollCount === 0 ? 'Add the voter roll first' : o.withoutVoucher === 0 ? 'Every student has a code' : `${o.withoutVoucher} student${o.withoutVoucher === 1 ? '' : 's'} without a code` },
+    { name: 'Keys', done: o.electionKeySet && o.signingKeySet, detail: o.electionKeySet && o.signingKeySet ? 'Both public keys are saved' : !o.electionKeySet && !o.signingKeySet ? 'Paste the two public keys the committee made' : !o.electionKeySet ? 'The election key is missing' : 'The signing key is missing' }];
+  const left = steps.filter((x) => !x.done).length, next = steps.findIndex((x) => !x.done);
+  const go = (i: number) => { const el = document.getElementById(`setup-step-${i + 1}`); if (!el) return; el.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); el.focus({ preventScroll: true }); };
   return <Section id="setup" eyebrow="Set up the election" title="Setup"><Card>
-    {timesOpen ? <p>{left === 0 ? <><strong>Everything is set up.</strong> {editable ? 'When you are ready, request “Lock the election” under Approvals and controls.' : ''}</> : <><strong>{left} of 5 steps left.</strong> Do them in any order. You can change things until the election is locked.</>}</p>
+    {timesOpen ? <p>{left === 0 ? <><strong>Everything is set up.</strong> {editable ? 'When you are ready, request “Lock the election” under Approvals and controls.' : ''}</> : <><strong>{5 - left} of 5 steps done.</strong> Do them in any order. You can change things until the election is locked.</>}</p>
       : <p><strong>Setup is finished.</strong> The election is {o.status.toLowerCase()}, so nothing here can be changed any more. This is what was set up.</p>}
-    <ol className="plain-list" aria-label="Setup steps">{['Voting times', 'Positions and candidates', 'Voter roll', 'Voucher codes', 'Keys'].map((n, i) => <li key={n}>{steps[i] ? '✓' : '○'} {n}</li>)}</ol>
+    {timesOpen && <div className="turnout-bar" role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={5} aria-valuenow={5 - left}><span style={{ width: `${(5 - left) * 20}%` }} /></div>}
+    <ol className="setup-steps" aria-label="Setup steps">{steps.map((x, i) => <li key={x.name} className={x.done ? 'done' : i === next ? 'next' : ''}>
+      <span className="mark" aria-hidden="true">{x.done ? '✓' : i + 1}</span>
+      <span className="what"><strong>{x.name}</strong><small>{x.detail}</small></span>
+      {timesOpen && (i === next ? <button type="button" className="step-go primary" onClick={() => go(i)}>Do this next</button> : <button type="button" className="step-go" onClick={() => go(i)}>{x.done ? 'Review' : 'Open'}<span className="sr-only"> {x.name}</span></button>)}
+    </li>)}</ol>
   </Card>
     <SetupTimes o={o} open={timesOpen} reload={reload} bad={bad} say={say} id={e.id} />
     <SetupPositions o={o} editable={editable} reload={reload} bad={bad} say={say} id={e.id} />
@@ -312,7 +344,7 @@ function SetupTimes({ o, open, reload, bad, say, id }: SP & { open: boolean }) {
     if (!a || !b) return say('err', 'Choose both a time to open and a time to close.');
     const r = await staff.setWindow(id, new Date(a).toISOString(), new Date(b).toISOString()); if (r.ok) { say('ok', 'Voting times saved.'); void reload(); } else bad(r); }
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  return <Card><h3 style={h2}>1 · Voting times {o.opensAt && o.closesAt && DONE}</h3>
+  return <Card id="setup-step-1" tabIndex={-1}><h3 style={h2}>1 · Voting times {o.opensAt && o.closesAt && DONE}</h3>
     {o.opensAt && o.closesAt && <p>Now set: opens <strong>{formatWhen(o.opensAt)}</strong>, closes <strong>{formatWhen(o.closesAt)}</strong>.</p>}
     {open ? <form onSubmit={(ev) => void save(ev)} className="control-row" style={{ alignItems: 'end' }} key={`${o.opensAt}${o.closesAt}`}>
       <div className="field"><label htmlFor="t-open">Voting opens</label><input id="t-open" name="opens" type="datetime-local" defaultValue={toLocalInput(o.opensAt)} required /></div>
@@ -359,7 +391,7 @@ function SetupPositions({ o, editable, reload, bad, say, id }: SP & { editable: 
     setBusy(false); form.reset(); say('ok', n === 1 ? 'Candidate added.' : `${n} candidates added.`); void reload(); }
   async function remove(kind: 'position' | 'candidate', rid: string) { setAsk(null); const r = kind === 'position' ? await staff.removePosition(id, rid) : await staff.removeCandidate(id, rid); if (r.ok) { say('ok', 'Removed.'); void reload(); } else bad(r); }
   const ok = o.positions.length > 0 && o.positions.every((p) => p.candidates.length > 0);
-  return <Card><h3 style={h2}>2 · Positions and candidates {ok && DONE}</h3>
+  return <Card id="setup-step-2" tabIndex={-1}><h3 style={h2}>2 · Positions and candidates {ok && DONE}</h3>
     {!o.positions.length && <p>No positions yet.{editable ? ' Add the first one below.' : ''}</p>}
     {o.positions.map((p) => <div key={p.id} style={{ borderTop: '1px solid var(--line)', padding: '12px 0' }}>
       <div className="control-row" style={{ justifyContent: 'space-between' }}><strong>{p.title}</strong><span style={{ color: 'var(--muted)', fontSize: 13 }}>{p.seats} seat{p.seats === 1 ? '' : 's'} · {p.allowAbstain ? 'voters may abstain' : 'no abstain'} · {scopeText(p.scope)}{o.rollCount ? ` (${p.eligible} voter${p.eligible === 1 ? '' : 's'})` : ''}</span>
@@ -397,13 +429,14 @@ function SetupRoll({ o, editable, reload, bad, say, id }: SP & { editable: boole
   const [text, setText] = useState(''); const [errs, setErrs] = useState<{ row: number; reason: string }[] | null>(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState(false);
   const parsed = parseRoll(text); const anyVoucher = o.rollCount > o.withoutVoucher;
   async function run() { setBusy(true); setErrs(null); const r = await staff.importRoll(id, parsed.rows); setBusy(false);
-    if (!r.ok) return bad(r); if (r.data.ok) { setText(''); say('ok', `${r.data.inserted} voters added to the roll.`); void reload(); } else setErrs(r.data.errors); }
+    if (!r.ok) return bad(r); if (r.data.ok) { setText(''); say('ok', `${r.data.inserted} voters added to the roll.${r.data.carried ? ` ${r.data.carried} already ha${r.data.carried === 1 ? 's' : 've'} an account from an earlier election and will not need a voucher.` : ''}`); void reload(); } else setErrs(r.data.errors); }
   async function clear() { setAsk(false); const r = await staff.clearRoll(id); if (r.ok) { say('ok', `Roll cleared (${r.data.removed} voters removed).`); void reload(); } else bad(r); }
-  return <Card><h3 style={h2}>3 · Voter roll {o.rollCount > 0 && DONE}</h3>
+  return <Card id="setup-step-3" tabIndex={-1}><h3 style={h2}>3 · Voter roll {o.rollCount > 0 && DONE}</h3>
     <p>{o.rollCount ? <><strong>{o.rollCount}</strong> voter{o.rollCount === 1 ? ' is' : 's are'} on the roll.</> : 'The roll is empty.'}</p>
     {editable && !o.rollCount && <>
-      <div className="field"><label htmlFor="roll-file">Choose a CSV or text file</label><input id="roll-file" type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(ev) => readFile(ev.target.files?.[0], setText)} /><small>One voter per line: Student ID, then an optional email. To limit some positions to a group, start with a header line such as <code>studentId,email,program,year</code>. Every extra column becomes something a position can be limited by. Everyone votes online.</small></div>
+      <div className="field"><label htmlFor="roll-file">Choose a CSV or text file</label><input id="roll-file" type="file" accept=".csv,.txt,text/csv,text/plain" onChange={(ev) => readFile(ev.target.files?.[0], setText)} /><small>One voter per line: Student ID, then an optional email. To limit some positions to a group, start with a header line such as <code>studentId,email,program,year</code>. Every extra column becomes something a position can be limited by. Add a <code>graduationYear</code> column (for example 2027) so each student’s data can be deleted after they graduate. Students who registered in an earlier election keep their account. Everyone votes online.</small></div>
       <div className="field"><label htmlFor="roll-text">Or paste the list here</label><textarea id="roll-text" rows={5} value={text} onChange={(ev) => { setText(ev.target.value); setErrs(null); }} placeholder={'2026-00001, juan@ctu.edu.ph\n2026-00002'} style={{ fontFamily: 'ui-monospace,monospace' }} /></div>
+      {text.trim() && parsed.rows.length > 0 && parsed.rows.some((x) => !x.attrs?.graduationYear) && <p style={{ color: 'var(--muted)', fontSize: 13 }}>{parsed.rows.filter((x) => !x.attrs?.graduationYear).length} of {parsed.rows.length} have no graduation year. Their data is kept until someone erases it by hand.</p>}
       {text.trim() && <p role="status"><strong>{parsed.rows.length}</strong> voter{parsed.rows.length === 1 ? '' : 's'} found{parsed.dupes.length ? `. ${parsed.dupes.length} repeated Student ID${parsed.dupes.length === 1 ? ' is' : 's are'} ignored (${parsed.dupes.slice(0, 3).join(', ')}${parsed.dupes.length > 3 ? '…' : ''})` : ''}{parsed.skipped ? `. ${parsed.skipped} header or blank line${parsed.skipped === 1 ? '' : 's'} skipped` : ''}.{parsed.columns.length ? ` Extra columns kept: ${parsed.columns.join(', ')}.` : ''}</p>}
       {errs && <div className="form-message" role="alert"><strong>Nothing was imported.</strong> Fix these and try again:<ul>{errs.slice(0, 10).map((x) => <li key={x.row}>Row {x.row}: {ROLL_WHY[x.reason] ?? x.reason}.</li>)}</ul>{errs.length > 10 && <p>…and {errs.length - 10} more.</p>}</div>}
       <Button disabled={!parsed.rows.length || busy} onClick={() => void run()}>{busy ? 'Importing…' : `Import ${parsed.rows.length || ''} voters`}</Button></>}
@@ -417,7 +450,7 @@ function SetupVouchers({ o, reload, bad, say, id }: SP) {
   const [issued, setIssued] = useState<{ studentId: string; code: string }[] | null>(null); const [busy, setBusy] = useState(false);
   async function issue() { setBusy(true); const r = await staff.issueVouchers(id); setBusy(false); if (!r.ok) return bad(r); setIssued(r.data.vouchers); say('ok', `${r.data.issued} voucher codes issued.`); void reload(); }
   const csv = issued ? 'studentId,code\n' + issued.map((v) => `${csvCell(v.studentId)},${csvCell(v.code)}`).join('\n') : '';
-  return <Card><h3 style={h2}>4 · Voucher codes {o.rollCount > 0 && o.withoutVoucher === 0 && DONE}</h3>
+  return <Card id="setup-step-4" tabIndex={-1}><h3 style={h2}>4 · Voucher codes {o.rollCount > 0 && o.withoutVoucher === 0 && DONE}</h3>
     {!o.rollCount ? <p>Import the voter roll first.</p> : <p>{o.withoutVoucher ? <><strong>{o.withoutVoucher}</strong> of {o.rollCount} voters still need a code.</> : 'Every voter has a code.'}</p>}
     {o.rollCount > 0 && o.withoutVoucher > 0 && <><p style={{ color: 'var(--muted)', fontSize: 13 }}>Each voter uses their code once, to create their account. Codes expire <strong>7 days</strong> after they are issued, so issue them close to when voters should register. The codes are shown <strong>only once</strong>, right after you press the button.</p><Button disabled={busy} onClick={() => void issue()}>{busy ? 'Issuing…' : `Issue ${o.withoutVoucher} codes`}</Button></>}
     {issued && <div className="alert-box alert-warning" role="alert" style={{ marginTop: 14 }}><strong>Save these now. They will not be shown again.</strong>
@@ -428,7 +461,7 @@ function SetupVouchers({ o, reload, bad, say, id }: SP) {
 
 const KEY_RE = /^[A-Za-z0-9+/]{43}=$/;
 function SetupKeys({ o, open, reload, bad, say, id }: SP & { open: boolean }) {
-  return <Card><h3 style={h2}>5 · Keys {o.electionKeySet && o.signingKeySet && DONE}</h3>
+  return <Card id="setup-step-5" tabIndex={-1}><h3 style={h2}>5 · Keys {o.electionKeySet && o.signingKeySet && DONE}</h3>
     <p>The two public keys come from the key ceremony the key holders run offline: <code>node packages/cli/ev.mjs keygen --out ./keys</code>. It writes <code>election.pub</code> and <code>signing.pub</code>. Register only those two files here. <strong>Never</strong> put <code>share-*.txt</code> or <code>signing.key</code> into any website.</p>
     <KeyForm title="Election key (encrypts the ballots)" file="election.pub" set={o.electionKeySet} open={open} send={(k) => staff.setElectionKey(id, k)} reload={reload} bad={bad} say={say} />
     <KeyForm title="Signing key (signs the results)" file="signing.pub" set={o.signingKeySet} open={open} send={(k) => staff.setSigningKey(id, k)} reload={reload} bad={bad} say={say} />
@@ -464,13 +497,18 @@ function SupportItem({ row, onSaved }: { row: SupportRow; onSaved: () => void })
 function Support() {
   const { election: e, tick, fail } = useContext(Ctx); const [rows, setRows] = useState<SupportRow[] | null>(null); const [status, setStatus] = useState('NEW'); const [kind, setKind] = useState('');
   const [sid, setSid] = useState(''); const [code, setCode] = useState<{ studentId: string; claimCode: string; validDays: number } | null>(null); const [codeErr, setCodeErr] = useState(''); const [reload, setReload] = useState(0);
-  useEffect(() => { let on = true; void staff.support(e.id, status, kind).then((r) => { if (!on) return; r.ok ? setRows(r.data.requests) : fail(r); }); return () => { on = false; }; }, [e.id, tick, status, kind, reload, fail]);
+  useEffect(() => { let on = true; void staff.support(e.id, '', '').then((r) => { if (!on) return; r.ok ? setRows(r.data.requests) : fail(r); }); return () => { on = false; }; }, [e.id, tick, reload, fail]);   // everything is loaded once; the filters below only choose what to show, so they answer at once and can show counts
+  const ofKind = (rows ?? []).filter((r) => !kind || r.kind === kind);
+  const count = (st: string) => ofKind.filter((r) => r.status === st).length;
+  const open = status === 'NEW' || status === 'IN_REVIEW';
+  const shown = ofKind.filter((r) => !status || r.status === status).sort((a, b) => (open ? 1 : -1) * (Date.parse(a.created_at) - Date.parse(b.created_at)));   // open requests: oldest first, so none is left waiting
   useEffect(() => { setCode(null); }, [e.id]);
   async function issue(event: FormEvent) { event.preventDefault(); setCodeErr(''); setCode(null); const r = await staff.issueClaimCode(e.id, sid.trim()); if (r.ok) { setCode(r.data); setSid(''); document.getElementById('claim-student')?.focus(); } else if (r.code === 'SESSION_ENDED') fail(r); else setCodeErr(r.code === 'NOT_FOUND' || r.code === 'GATE_NOT_FOUND' ? 'No online voter with that Student ID can be given a claim code in this election.' : r.message); }
   return <Section id="support" eyebrow="03 · Support requests" title="Protests, disputes and reports"><Card>
-    <div className="control-row"><div className="field"><label htmlFor="f-status">Show status</label><select id="f-status" value={status} onChange={(ev) => setStatus(ev.target.value)}><option value="">All</option><option value="NEW">New</option><option value="IN_REVIEW">In review</option><option value="RESOLVED">Resolved</option><option value="DISMISSED">Dismissed</option></select></div>
+    <div className="chip-row" role="group" aria-label="Show requests by status">{([['NEW', 'New'], ['IN_REVIEW', 'In review'], ['RESOLVED', 'Resolved'], ['DISMISSED', 'Dismissed'], ['', 'All']] as const).map(([v, t]) => <button key={v} type="button" className="chip" aria-pressed={status === v} onClick={() => setStatus(v)}>{t}<span className="chip-n">{v ? count(v) : ofKind.length}</span></button>)}</div>
+    <div className="control-row">
       <div className="field"><label htmlFor="f-kind">Show kind</label><select id="f-kind" value={kind} onChange={(ev) => setKind(ev.target.value)}><option value="">All</option><option value="protest">Protests</option><option value="dispute">Account disputes</option><option value="report">Fake-site reports</option></select></div></div>
-    {!rows ? <p>Loading…</p> : !rows.length ? <p>{status === 'NEW' ? 'No new requests. Nothing needs you here.' : 'No requests match.'} {status === 'NEW' && <button type="button" className="link-button" onClick={() => setStatus('')}>Show all requests</button>}</p> : <ul className="plain-list" aria-label="Support requests">{rows.map((r) => <SupportItem key={`${r.id}-${r.status}-${r.note ?? ''}`} row={r} onSaved={() => setReload((n) => n + 1)} />)}</ul>}
+    {!rows ? <p>Loading…</p> : !shown.length ? <p>{status === 'NEW' ? 'No new requests. Nothing needs you here.' : 'No requests match.'} {status === 'NEW' && <button type="button" className="link-button" onClick={() => setStatus('')}>Show all requests</button>}</p> : <ul className="plain-list" aria-label="Support requests">{shown.map((r) => <SupportItem key={`${r.id}-${r.status}-${r.note ?? ''}`} row={r} onSaved={() => setReload((n) => n + 1)} />)}</ul>}
     <h3 style={{ margin: '18px 0 8px' }}>Give a student an in-person claim code</h3>
     <p style={{ color: 'var(--muted)', fontSize: 13 }}>Check the student’s school ID first. Issuing a code also blocks password reset on that account until the code is used, so whoever holds it now cannot reset it.</p>
     <form onSubmit={(ev) => void issue(ev)} className="control-row" style={{ alignItems: 'end' }}><div className="field"><label htmlFor="claim-student">Student ID</label><input id="claim-student" value={sid} onChange={(ev) => setSid(ev.target.value)} maxLength={32} required /></div><Button type="submit" variant="secondary">Issue claim code</Button></form>
@@ -492,6 +530,17 @@ function Results() {
   const hint = !st ? '' : e.status === 'TALLIED' ? (st.certifyBlocker ? `Not ready to certify: ${explain('GATE_' + st.certifyBlocker)}` : 'Ready to certify. Request certification under Approvals and controls.') : e.status === 'CLOSED' ? 'Voting is closed. Seal the ballots, run the tally tool, then import its signed result here.' : e.status === 'CERTIFIED' ? 'Certified. The counts are public.' : 'Results can be imported after voting closes.';
   return <Section id="results" eyebrow="04 · Results" title="Signed tally and certification"><Card>
     <p>{hint}</p>
+    {st && (e.status === 'CLOSED' || e.status === 'TALLIED') && <ol className="runbook" aria-label="Steps after voting closes">{(() => {
+      const sealed = st.inbox === 0, done = st.chains.filter((c) => c.imported).length, all = st.chains.length > 0 && done === st.chains.length;
+      const steps: { t: string; d: string; ok: boolean }[] = [
+        { t: 'Every ballot is sealed', ok: sealed, d: sealed ? 'No ballots are waiting.' : `${st.inbox.toLocaleString()} still waiting. The sealer clears them on its own; the tally refuses to run until they are gone.` },
+        { t: 'Run the tally on the tally machine', ok: all, d: 'Offline, with three of the five key holders: “ev export-ballots”, then “ev tally”. It writes one results.json for each chain.' },
+        { t: 'Import each results.json', ok: all, d: st.chains.length ? `${done} of ${st.chains.length} chains imported.` : 'No ballots in any chain yet.' },
+        { t: 'Request certification', ok: false, d: st.certifyBlocker ? explain('GATE_' + st.certifyBlocker) : e.status === 'TALLIED' ? 'Ready. Request it under Approvals. A different administrator approves.' : 'Available after the tallies are imported.' },
+      ];
+      const current = steps.findIndex((x) => !x.ok);
+      return steps.map((x, i) => <li key={x.t} className={x.ok ? 'done' : i === current ? 'current' : ''} aria-current={i === current ? 'step' : undefined}><strong>{x.t}</strong><span>{x.ok ? 'Done. ' : ''}{x.d}</span></li>);
+    })()}</ol>}
     {st && <table className="results-table"><caption className="sr-only">Ballot chains and their imported tallies</caption><thead><tr><th scope="col">Chain</th><th scope="col" className="num">Ballots</th><th scope="col">Tally</th></tr></thead>
       <tbody>{st.chains.length ? st.chains.map((c) => <tr key={c.chain}><th scope="row">{c.chain}</th><td className="num">{c.ballots.toLocaleString()}</td><td>{c.imported ? (c.matches ? 'Imported, matches the chain' : 'Imported, does NOT match') : 'Not imported yet'}</td></tr>) : <tr><td colSpan={3}>No ballots in any chain yet.</td></tr>}</tbody></table>}
     {st && <p style={{ color: 'var(--muted)', fontSize: 12 }}>{st.inbox.toLocaleString()} ballots waiting to be sealed · {st.participation.toLocaleString()} people recorded as voted</p>}

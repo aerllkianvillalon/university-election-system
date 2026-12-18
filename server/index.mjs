@@ -1,6 +1,8 @@
 // Core API: CSRF, register, login, vote. Fails closed where the spec is not yet implemented (ballot scope).
 import express from 'express'; import pg from 'pg'; import crypto from 'node:crypto'; import sodium from 'libsodium-wrappers';
 import { hash, verify } from '@node-rs/argon2';
+import { shuffled, orderMode } from './order.mjs';
+import { generateSetupCode } from './accounts.mjs'; import { mountFirstRun } from './firstrun.mjs';
 await sodium.ready;
 const { DATABASE_URL, PEPPER, REQUEST_KEY, RECEIPT_KEY, ELECTION_PUBKEY, PORT = 3001 } = process.env;
 for (const [k, v] of Object.entries({ DATABASE_URL, PEPPER, REQUEST_KEY, RECEIPT_KEY, ELECTION_PUBKEY })) if (!v) throw new Error(`${k} is required`);
@@ -13,7 +15,13 @@ const setCookie = (res, n, v, age) => res.append('Set-Cookie', `${n}=${v}; Path=
 const sleepTo = (t0, ms) => new Promise((r) => setTimeout(r, Math.max(0, ms - (Date.now() - t0))));
 const str = (v, max = 128) => typeof v === 'string' && v.length > 0 && v.length <= max;
 const FAIL = { error: { code: 'REQUEST_FAILED', message: 'We couldn’t complete that request. Check your details and try again.' } };
-const allow = async (k, l, s) => (await pool.query('SELECT security.hit($1,$2,$3) AS ok', [k, l, s])).rows[0].ok;
+// Per-IP limits stop one machine from hammering the API, but a campus network puts hundreds of students behind one address.
+// RATE_IP_FACTOR multiplies the per-IP limits on the voter-facing routes. Per-Student-ID limits, which are what actually protect accounts, are never changed,
+// and neither are the staff sign-in/setup limits or the help assistant's (it costs money per request).
+const IP_FACTOR = process.env.RATE_IP_FACTOR === undefined ? 1 : Number(process.env.RATE_IP_FACTOR);
+if (!Number.isFinite(IP_FACTOR) || IP_FACTOR < 1 || IP_FACTOR > 1000) throw new Error('RATE_IP_FACTOR must be a number from 1 to 1000');
+const ORDER = orderMode();   // BALLOT_ORDER=alpha (default) or random (a different candidate order for each voter)
+const allow = async (k, l, s) => (await pool.query('SELECT security.hit($1,$2,$3) AS ok', [k, k.includes(':ip:') && !/^(assistant|staff|setup):/.test(k) ? Math.ceil(l * IP_FACTOR) : l, s])).rows[0].ok;
 const tooMany = (res) => res.status(429).set('Retry-After', '60').json({ error: { code: 'RATE_LIMITED', message: 'Too many attempts. Try again in a minute.' } });
 const DUMMY = await hash('timing-equalizer-password');
 const app = express(); app.disable('x-powered-by');
@@ -23,6 +31,8 @@ for (const m of ['get', 'post', 'put', 'delete']) { const orig = app[m].bind(app
   app[m] = (path, ...handlers) => handlers.length === 0 ? orig(path) : orig(path, ...handlers.map((fn) => (typeof fn === 'function' && fn.length < 4 ? (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next) : fn))); } app.use('/api/admin/elections/:id/roll', express.json({ limit: '2mb' })); app.use('/api/admin/elections/:id/candidates/:cid/photo', express.json({ limit: '512kb' })); app.use('/api/admin/elections/:id/results', express.json({ limit: '1mb' }));   // a signed tally for a large election exceeds the 32 KB default   // roll uploads are larger than other bodies
 app.use(express.json({ limit: '32kb' }));
 app.use((req, res, next) => { res.set({ 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer' }); next(); });
+// For the uptime monitor and the reverse proxy: 200 only if the database answers. Reveals nothing else.
+app.get('/api/health', async (req, res) => { try { await pool.query('SELECT 1'); res.json({ ok: true }); } catch { res.status(503).json({ ok: false }); } });
 app.get('/api/csrf', (req, res) => { const token = crypto.randomBytes(24).toString('base64url'); setCookie(res, 'csrf', token, 3600); res.json({ token }); });
 app.use((req, res, next) => { // CSRF double-submit on every write
   if (req.method === 'GET') return next();
@@ -84,14 +94,15 @@ app.post('/api/auth/reset', async (req, res) => {
   await sleepTo(t0, 500); res.status(ok ? 200 : 400).json(ok ? { ok: true } : { error: { code: 'RESET_LINK_EXPIRED', message: 'This link is no longer valid. Request a new one.' } });
 });
 const session = async (req) => { const sid = cookies(req).sid;
-  return sid ? (await pool.query('SELECT voter_id, election_id FROM identity.sessions WHERE id_hash=$1 AND expires_at > now()', [sha(sid)])).rows[0] : undefined; };
+  return sid ? (await pool.query('SELECT s.voter_id, s.election_id, v.student_id FROM identity.sessions s JOIN election.voters v ON v.id = s.voter_id WHERE s.id_hash=$1 AND s.expires_at > now()', [sha(sid)])).rows[0] : undefined; };
 // Contests come ONLY from the database, computed from the voter's roll attributes. The client never sends attributes.
 async function contestsFor(electionId, voterId) {
   const ps = (await pool.query('SELECT * FROM election.voter_contests($1,$2)', [electionId, voterId])).rows;
-  const cs = (await pool.query('SELECT id, position_id, name, platform FROM election.candidates WHERE position_id = ANY($1) AND withdrawn_at IS NULL ORDER BY name', [ps.map((p) => p.id)])).rows;
+  const cs = (await pool.query('SELECT id, position_id, name, platform FROM election.candidates WHERE position_id = ANY($1) AND withdrawn_at IS NULL ORDER BY name, id', [ps.map((p) => p.id)])).rows;
   const withPhoto = new Set((await pool.query('SELECT * FROM election.candidates_with_photo($1)', [cs.map((c) => c.id)])).rows.map((r) => r.candidates_with_photo));
-  return ps.map((p) => ({ id: p.id, positionTitle: p.title, seatCount: p.seats, minSelections: p.min_sel, maxSelections: p.seats, allowAbstain: p.allow_abstain,
-    candidates: cs.filter((c) => c.position_id === p.id).map((c) => ({ id: c.id, name: c.name, platformSummary: c.platform, hasPhoto: withPhoto.has(c.id) })) }));
+  const seed = ORDER === 'random' ? hm(PEPPER, `seed:${voterId}`).toString('hex') : null;   // same voter, same order, every time
+  return ps.map((p) => { const mine = cs.filter((c) => c.position_id === p.id).map((c) => ({ id: c.id, name: c.name, platformSummary: c.platform, hasPhoto: withPhoto.has(c.id) }));
+    return { id: p.id, positionTitle: p.title, seatCount: p.seats, minSelections: p.min_sel, maxSelections: p.seats, allowAbstain: p.allow_abstain, candidates: seed ? shuffled(mine, `${seed}:${p.id}`) : mine }; });
 }
 function validSelections(contests, sel) {
   if (!Array.isArray(sel) || sel.length !== contests.length) return false;
@@ -127,7 +138,7 @@ app.get('/api/elections/:id/candidates/:cid/photo', async (req, res) => { if (!i
   const row = (await pool.query('SELECT election.candidate_photo_public($1,$2) AS d', [req.params.id, req.params.cid])).rows[0]; if (!row?.d) return res.status(404).json(NOT_FOUND);
   res.set({ 'Content-Type': 'image/jpeg', 'Content-Length': String(row.d.length), 'Cache-Control': 'public, max-age=300', 'Content-Security-Policy': "default-src 'none'; sandbox" }).end(row.d); });
 app.get('/api/me', async (req, res) => { const s = await session(req); if (!s) return res.status(401).json({ error: { code: 'UNAUTHENTICATED', message: 'Sign in to continue.' } });
-  res.json({ electionId: s.election_id, hasVoted: (await pool.query('SELECT election.has_voted($1,$2,1) AS v', [s.election_id, s.voter_id])).rows[0].v }); });
+  res.json({ electionId: s.election_id, studentId: s.student_id, hasVoted: (await pool.query('SELECT election.has_voted($1,$2,1) AS v', [s.election_id, s.voter_id])).rows[0].v }); });
 app.get('/api/elections/:id/choices', async (req, res) => { if (!isUuid(req.params.id)) return res.status(404).json(NOT_FOUND); if (!(await allow(`choices:ip:${req.ip}`, 60, 60))) return tooMany(res);
   try { res.json((await pool.query('SELECT election.public_choices($1) AS c', [req.params.id])).rows[0].c); } catch { res.json({}); } });
 app.get('/api/elections/:id/info', async (req, res) => { if (!isUuid(req.params.id)) return res.status(404).json(NOT_FOUND); if (!(await allow(`info:ip:${req.ip}`, 120, 60))) return tooMany(res);
@@ -174,8 +185,12 @@ if (process.env.STAFF_KEY) { // staff, admin and lab HTTP are enabled only when 
   const deps = { LAB_ENABLED: process.env.LAB_ENABLED === '1', pool, sha, hm, cookies, setCookie, str, allow, tooMany, verify, DUMMY, crypto, sleepTo, FAIL, sodium, contestsFor, validSelections, ELECTION_PUBKEY };
   const staff = (await import('./staff.mjs')).mountStaff(app, deps); if (process.env.LAB_ENABLED === '1' && process.env.LAB_SESSION_KEY) (await import('./lab.mjs')).mountLab(app, deps, staff);
 }
+mountFirstRun(app, { pool, allow, tooMany, crypto, NOT_FOUND, generateSetupCode });   // /api/site always; /api/first-run only when BOOTSTRAP_TOKEN is set and nothing is set up yet
 app.use((err, req, res, next) => {   // never leak internals; a malformed JSON body is the client's fault, anything else is ours
   if (res.headersSent) return next(err);
   if (err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large') return res.status(400).json({ error: { code: 'VALIDATION_FAILED', message: 'Invalid request.' } });
   console.error(err); res.status(500).json({ error: { code: 'SERVER_ERROR', message: 'Something went wrong.' } }); });
+// Housekeeping: expired sessions, old rate-limit counters and used reset links are removed every hour (and once at start), so the tables stay small.
+const purge = () => pool.query('SELECT security.purge_expired() AS r').then((r) => { const n = Object.values(r.rows[0].r).reduce((a, b) => a + b, 0); if (n) console.log('purged', JSON.stringify(r.rows[0].r)); }).catch((e) => console.error('purge failed', e.message));
+setTimeout(purge, 5000).unref(); setInterval(purge, 3600 * 1000).unref();
 app.listen(PORT, '127.0.0.1', () => console.log(`api on ${PORT}`));

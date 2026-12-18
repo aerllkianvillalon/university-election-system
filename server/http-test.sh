@@ -4,6 +4,7 @@ set -u; DB=evhttp; B=http://127.0.0.1:3057; E=aaaaaaaa-0000-4000-8000-0000000000
 export STAFF_KEY=$(openssl rand -hex 32) LAB_SESSION_KEY=$(openssl rand -hex 32) LAB_ENABLED=1
 dropdb --if-exists $DB 2>/dev/null; createdb $DB
 for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 $DB -f $f >/dev/null 2>&1 || { echo "migration $f failed"; exit 1; }; done
+psql -X -q $DB -c "ALTER ROLE app_api PASSWORD 'devpass'" >/dev/null   # development/test only: the migration creates the account without a password
 HASH=$(cd server && node tools.mjs hash 'staff-pass-123'); S1=$(openssl rand -hex 20); S2=$(openssl rand -hex 20); S3=$(openssl rand -hex 20)
 E1=$(cd server && node tools.mjs enc $S1); E2=$(cd server && node tools.mjs enc $S2); E3=$(cd server && node tools.mjs enc $S3)
 psql -X -q -v h="$HASH" $DB << SQL

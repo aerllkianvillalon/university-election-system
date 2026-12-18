@@ -1,0 +1,392 @@
+/* ===== Redesign layer (loaded after tokens.css, so it wins on equal specificity) =====
+   Direction: a ballot paper made precise. Cool neutral paper, ink type, hairline borders, one teal accent that appears only where
+   something can be acted on or is selected. Choices are big, calm rows with a real tick box (GOV.UK style); the boldness is spent
+   on the home hero and nowhere else. References: Linear (precision, tight type, hairlines), Stripe (restrained surfaces),
+   GOV.UK Design System (large radios and checkboxes, plain forms), AIGA ballot guidance (one task per screen, clear marks). */
+
+:root{
+  --paper:#f5f6f7;--surface:#ffffff;--ink:#0d1b21;--muted:#526168;--line:#e1e6e9;--line-strong:#b9c3c8;
+  --accent:#0a6b62;--accent-strong:#07554e;--on-accent:#ffffff;--tint:#e7f3f1;
+  --shadow:0 1px 2px rgba(13,27,33,.04);--shadow-tint:rgba(10,107,98,.22);
+  --radius:14px;--focus:#0a6b62;
+  --sans:Inter,"Segoe UI",system-ui,Arial,sans-serif;
+  --display:var(--sans);                       /* headings are Inter now; Fraunces is kept for the home headline only */
+  --serif:"Fraunces Variable",Georgia,serif;
+  --r-sm:8px;--r-md:10px;--r-lg:14px;--r-xl:20px;
+  --ink-panel:#0d1b21;--ink-panel-2:#12282d;
+}
+.theme-dark,.site-frame.theme-dark{
+  --paper:#0b1317;--surface:#121c21;--ink:#e8f0f1;--muted:#9bb0b4;--line:#223138;--line-strong:#3b5057;
+  --accent:#4fc2b3;--accent-strong:#86dacf;--on-accent:#04201c;--tint:#14302f;--shadow:none;--shadow-tint:rgba(79,194,179,.2);--focus:#86dacf;
+  --ink-panel:#0f1b20;--ink-panel-2:#14282d;
+}
+
+/* ---- Base ---- */
+html{font-feature-settings:"cv11","ss03";-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+body{font-family:var(--sans);font-size:16px;line-height:1.6;font-variant-numeric:tabular-nums}
+.site-frame{background:var(--paper);background-image:none}
+h1,h2,h3,h4{font-family:var(--sans);font-weight:650;letter-spacing:-.022em;line-height:1.15;text-wrap:balance}
+p{text-wrap:pretty}
+.app-main{max-width:1120px}
+.highlight-word{color:inherit}                  /* one coloured word in a headline carried no meaning */
+.eyebrow{font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);gap:0}
+.eyebrow:before{display:none}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px;border-radius:6px}
+
+/* ---- Top bar ---- */
+.topbar{background:var(--surface);backdrop-filter:none;border-bottom:1px solid var(--line);box-shadow:none}
+.topbar-inner{min-height:64px;padding:10px 24px;max-width:1120px}
+.brand-mark{border-radius:9px;background:var(--accent);box-shadow:none}
+.brand-copy strong{font-size:13px;letter-spacing:-.005em;text-transform:none}
+.brand-copy span{font-size:12px;letter-spacing:0;text-transform:none;color:var(--muted)}
+.nav-links{gap:2px}
+.nav-links a{padding:8px 12px;border-radius:var(--r-md);font-size:14px;font-weight:500;color:var(--muted);transition:background .15s,color .15s}
+.nav-links a:hover{background:var(--paper);color:var(--ink)}
+.nav-links a[aria-current=page],.nav-links a.active{color:var(--ink);background:var(--paper);font-weight:600}
+.who{border-radius:var(--r-md);background:var(--paper);border-color:transparent;font-variant-numeric:tabular-nums}
+.icon-button{border-radius:var(--r-md);width:40px;height:40px;border:1px solid var(--line);background:var(--surface);box-shadow:none}
+.icon-button:hover{background:var(--paper)}
+
+/* ---- Buttons: flat, 10px corners, no pressed-3D shadow ---- */
+.btn{border-radius:var(--r-md);min-height:44px;padding:10px 18px;font-size:14px;font-weight:600;letter-spacing:-.003em;box-shadow:none}
+.btn-sm{min-height:36px;padding:7px 13px;font-size:13px}
+.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);box-shadow:none}
+.btn-primary:hover{background:var(--accent-strong);border-color:var(--accent-strong);box-shadow:none}
+.btn-secondary{background:var(--surface);color:var(--ink);border-color:var(--line-strong);box-shadow:none}
+.btn-secondary:hover{background:var(--paper);border-color:var(--ink)}
+.btn-quiet{background:transparent;border-color:transparent;color:var(--ink)}
+.btn-quiet:hover{background:var(--paper)}
+.btn-danger{border-radius:var(--r-md)}
+
+/* ---- Surfaces ---- */
+.card{border-radius:var(--r-lg);border:1px solid var(--line);box-shadow:none;padding:24px}
+.status-pill,.hero-chip,.count-badge{border-radius:999px}
+.alert-box,.status-alert,.form-message{border-radius:var(--r-md)}
+
+/* ---- Forms ---- */
+.field{gap:6px;margin:16px 0}
+.field label{font-size:14px;font-weight:600}
+.field input,.field select,.field textarea{min-height:48px;border-radius:var(--r-md);border:1px solid var(--line-strong);padding:11px 14px;transition:border-color .15s,box-shadow .15s}
+.field input:hover,.field select:hover,.field textarea:hover{border-color:var(--muted)}
+.field input:focus,.field select:focus,.field textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 4px var(--tint)}
+.field small{font-size:13px}
+.form-card{border-radius:var(--r-xl)}
+
+/* ---- Home hero: the one bold moment. Ink panel, serif headline, a ballot sketched in CSS ---- */
+.hero-panel{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:center;gap:32px;margin-top:20px;padding:72px 64px;min-height:420px;border-radius:var(--r-xl);color:#fff;border:0;
+  background:radial-gradient(640px 360px at 100% 0%,rgba(79,194,179,.22),transparent 70%),linear-gradient(160deg,var(--ink-panel-2),var(--ink-panel));box-shadow:none}
+.hero-panel:after{content:"";justify-self:end;width:min(100%,300px);aspect-ratio:3/3.7;border-radius:14px;transform:rotate(3deg);
+  background:
+    linear-gradient(var(--accent),var(--accent)) 24px 82px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 86px/62% 10px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 128px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 132px/48% 10px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 174px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 178px/56% 10px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 220px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 224px/40% 10px no-repeat,
+    linear-gradient(#0d1b21,#0d1b21) 24px 28px/46% 12px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 52px/30% 8px no-repeat,
+    #fff;
+  box-shadow:0 30px 60px -20px rgba(0,0,0,.5)}
+.hero-copy{max-width:540px}
+.hero-chip{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);color:#dfeeee;padding:6px 12px;font-weight:500;font-size:13px}
+.hero-panel h1{font:500 clamp(44px,6vw,72px)/1.02 var(--serif);letter-spacing:-.035em;margin:26px 0 18px;color:#fff;font-variation-settings:"opsz" 144}
+.hero-lead{font-size:18px;line-height:1.55;color:#b9cdd0;max-width:44ch}
+.hero-actions{gap:10px;margin-top:28px}
+.hero-panel .btn-primary{background:#fff;color:var(--ink-panel);border-color:#fff}
+.hero-panel .btn-primary:hover{background:var(--tint);border-color:var(--tint)}
+.hero-panel .btn-secondary{background:transparent;color:#fff;border-color:rgba(255,255,255,.28)}
+.hero-panel .btn-secondary:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.5)}
+.hero-sub{color:#9fb7ba;font-size:14px}
+.hero-sub a{color:#fff;text-decoration-color:rgba(255,255,255,.4)}
+.status-dot.live{background:#4fd1b9;box-shadow:0 0 0 4px rgba(79,209,185,.22)}
+
+/* ---- How voting works: one sequence in one container, hairline dividers, no ghost numerals ---- */
+.home-section{margin-top:56px}
+.section-title{font-size:20px;font-weight:650;letter-spacing:-.02em;margin:0 0 16px}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;padding:0;margin:0;list-style:none;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.steps .step{border:0;border-radius:0;box-shadow:none;padding:26px 28px;background:transparent;position:relative}
+.steps .step+.step{border-left:1px solid var(--line)}
+.steps .step:before,.steps .step:after{content:none!important}
+.step-num{width:28px;height:28px;border-radius:50%;background:var(--ink);color:var(--surface);font-size:13px;font-weight:600;display:grid;place-items:center;box-shadow:none;margin-bottom:14px}
+.step h3{font-size:17px;margin:0 0 6px}
+.step p{margin:0;color:var(--muted);font-size:14.5px}
+.home-links{margin-top:32px;font-size:14px;color:var(--muted)}
+.home-links a{color:var(--ink);font-weight:500;text-decoration-color:var(--line-strong);text-underline-offset:3px}
+
+/* ---- Page headings ---- */
+.page-head{margin:28px 0 28px;align-items:flex-end}
+.page-head h1{font-size:clamp(28px,4vw,40px);font-weight:650;letter-spacing:-.03em;margin:4px 0 8px}
+.page-head p{font-size:16px}
+
+/* ---- Ballot: the other place worth care. A contest is a heading, a hint, and large tick-box rows ---- */
+.vote-layout{max-width:760px;margin-inline:auto}
+.vote-top{margin-bottom:18px}
+.vote-count{font-size:14px;font-weight:600;color:var(--ink)}
+.progress-track{height:4px;background:var(--line)}
+.progress-fill{background:var(--accent);border-radius:99px}
+.vote-contest{background:transparent;border:0;box-shadow:none;padding:0;border-radius:0;animation:none}
+.vote-contest:before,.vote-contest:after{content:none}
+.vote-contest h1{font-size:clamp(28px,4.4vw,40px);font-weight:650;letter-spacing:-.03em;margin:8px 0 6px}
+.vote-sub{color:var(--muted);font-size:16px;margin:0 0 22px}
+.vote-grid,.candidate-grid{display:grid;grid-template-columns:1fr;gap:10px}
+@media(min-width:1000px){.candidate-grid{grid-template-columns:repeat(2,1fr)}}
+
+.candidate-card{display:grid;grid-template-columns:56px 1fr;align-items:center;column-gap:16px;padding:16px 18px;border-radius:var(--r-lg);border:1.5px solid var(--line);background:var(--surface);box-shadow:none;overflow:visible;position:relative;transition:border-color .15s,background .15s}
+.candidate-card.selectable{padding-right:64px;min-height:88px}
+.candidate-card.selectable:hover{border-color:var(--line-strong);background:var(--paper)}
+.candidate-photo-wrap{height:56px;width:56px;border-radius:50%;overflow:hidden;background:var(--paper);border:1px solid var(--line)}
+.candidate-photo{border-radius:50%}
+.candidate-content{min-width:0}
+.candidate-content h3{font-size:17px;font-weight:650;letter-spacing:-.015em;margin:0}
+.candidate-tag{display:none}
+.candidate-program{margin:2px 0 0;font-size:14px;color:var(--muted)}
+.candidate-statement{margin:4px 0 0;font-size:14px;line-height:1.5;color:var(--muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.candidate-card:not(.selectable) .candidate-statement{-webkit-line-clamp:unset;display:block}
+/* the mark: an empty square that fills with a tick, like a ballot paper */
+.candidate-card.selectable:after{content:"";position:absolute;right:20px;top:50%;width:26px;height:26px;margin-top:-13px;border-radius:7px;border:2px solid var(--line-strong);background:var(--surface);transition:background .15s,border-color .15s}
+.candidate-card.selected{border-color:var(--accent);background:var(--tint);box-shadow:0 0 0 1px var(--accent)}
+.candidate-card.selected:after{background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5'/%3E%3C/svg%3E") center/18px no-repeat;border-color:var(--accent)}
+.candidate-selected{display:none}
+.candidate-photo-wrap:empty{display:none}
+
+.abstain-card{border:1.5px dashed var(--line-strong);border-radius:var(--r-lg);background:transparent;padding:16px 18px}
+.guide-link{font-size:14px;font-weight:500}
+
+.vote-sticky{background:var(--surface);backdrop-filter:none;border-top:1px solid var(--line);padding:12px 0 max(12px,env(safe-area-inset-bottom));margin-top:24px}
+.vote-sticky .btn-primary{min-width:150px}
+
+.review-list{gap:10px}
+.review-item{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);box-shadow:none}
+.time-warning,.session-warning,.review-warning{border-radius:var(--r-md)}
+
+/* ---- Sign-in and register: ink panel + form, same family as the hero ---- */
+.auth-split{border-radius:var(--r-xl);box-shadow:none;border:1px solid var(--line);overflow:hidden;max-width:980px;margin-inline:auto}
+.auth-aside{background:radial-gradient(420px 280px at 100% 0%,rgba(79,194,179,.2),transparent 70%),linear-gradient(160deg,var(--ink-panel-2),var(--ink-panel));color:#fff}
+.auth-kicker{letter-spacing:0;text-transform:none;font-size:13px;font-weight:500;color:#9fb7ba}
+.auth-big{font:500 clamp(30px,3.6vw,42px)/1.08 var(--serif);letter-spacing:-.03em;color:#fff}
+.auth-big *{color:inherit!important}
+.auth-orb{display:none}
+.auth-points{gap:14px}
+.form-title{font-size:26px;letter-spacing:-.025em}
+.form-links a,.form-links button{font-size:14px;font-weight:500}
+
+/* ---- Receipt, status, results ---- */
+.receipt{border-radius:var(--r-xl);box-shadow:none}
+.receipt-hash{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:15px;letter-spacing:.02em;font-variant-numeric:tabular-nums}
+.stat-card{border-radius:var(--r-lg);box-shadow:none}
+.results-table th{font-size:13px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
+.results-table td,.results-table th{padding:12px 14px}
+.trust-band,.status-strip{border-radius:var(--r-lg)}
+.icon-badge,.icon-badge-teal,.icon-badge-indigo,.icon-badge-rose,.icon-badge-dark,.icon-badge-light{border-radius:var(--r-md);background:var(--tint);color:var(--accent-strong)}
+
+/* ---- Footer ---- */
+.footer{border-top:1px solid var(--line);background:transparent;margin-top:64px}
+.footer-links a{font-size:14px;color:var(--muted);text-decoration:none}
+.footer-links a:hover{color:var(--ink);text-decoration:underline}
+
+/* ---- Small screens ---- */
+@media(max-width:860px){
+  .hero-panel{grid-template-columns:1fr;padding:40px 24px;min-height:0;gap:0}
+  :root .hero-panel:after{display:none}
+  .steps{grid-template-columns:1fr}
+  .steps .step+.step{border-left:0;border-top:1px solid var(--line)}
+}
+@media(max-width:680px){
+  .topbar-inner{padding:8px 16px;min-height:60px}
+  .app-main{padding:20px 16px 56px}
+  .candidate-card{padding:14px;column-gap:14px}
+  .candidate-card.selectable{padding-right:56px}
+  .candidate-card.selectable:after{right:16px}
+  .candidate-photo-wrap{width:48px;height:48px}
+  .candidate-card{grid-template-columns:48px 1fr}
+  .hero-panel h1{font-size:44px}
+  .hero-actions .btn{flex:1 1 100%}
+  .vote-sticky .btn{flex:1}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* ===== Specificity fixes: tokens.css restyles several of these several times over, in later and more specific rules.
+   Prefixing with :root makes this layer win without !important. ===== */
+:root .site-frame:before,:root .page-head:before,:root .auth-aside:before,:root .hero-panel:before{display:none}
+:root .hero-panel:after{display:block;position:relative;z-index:0;right:auto;bottom:auto;height:auto}
+:root .hero-panel .hero-chip{color:#dfeeee;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.18)}
+:root .hero-panel .hero-chip .status-dot,:root .hero-panel .hero-chip .status-dot.live{background:#4fd1b9}
+:root .hero-panel .btn-primary{background:#fff;color:var(--ink-panel);border-color:#fff;box-shadow:none}
+:root .hero-panel .btn-primary:hover{background:var(--tint);border-color:var(--tint)}
+:root .step .step-num,:root .step:nth-child(2) .step-num,:root .step:nth-child(3) .step-num{background:var(--ink);color:var(--surface);width:28px;height:28px;border-radius:50%;font:600 13px var(--sans)}
+:root .stat-card:nth-child(n):before{background:var(--accent)}
+:root .stat-card:nth-child(n) .stat-top svg{color:var(--accent)}
+:root .info-row:nth-child(n) .icon-badge{background:var(--tint);color:var(--accent-strong)}
+:root .two-col>.card:nth-child(2),:root .two-col>div:nth-child(2)>.card:nth-child(1){background:var(--surface);border-color:var(--line)}
+:root .candidate-card.selected{background:var(--tint);border:1.5px solid var(--accent);box-shadow:none}
+:root .candidate-card.selected .candidate-photo-wrap:after{display:none}
+:root .vote-sticky{box-shadow:none}
+:root .progress-fill{background:var(--accent)}
+
+/* ---- Second pass ---- */
+:root .hero-panel:after{aspect-ratio:3/3.25;background:
+    linear-gradient(var(--accent),var(--accent)) 24px calc(100% - 52px)/calc(100% - 48px) 30px no-repeat,
+    linear-gradient(var(--accent),var(--accent)) 24px 82px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 86px/62% 10px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 128px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 132px/48% 10px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 174px/18px 18px no-repeat,
+    linear-gradient(#cfd8db,#cfd8db) 56px 178px/56% 10px no-repeat,
+    linear-gradient(#0d1b21,#0d1b21) 24px 28px/46% 12px no-repeat,
+    linear-gradient(#e6ecee,#e6ecee) 24px 52px/30% 8px no-repeat,#fff}
+:root .brand-copy span{text-transform:none;letter-spacing:0;font-size:12px}
+:root .footer-inner{max-width:1120px;padding-inline:24px}
+:root .candidate-photo{object-fit:cover;object-position:center}
+@media(max-width:680px){:root .candidate-statement{-webkit-line-clamp:3}:root .footer-inner{padding-inline:0}}
+.candidate-tag{display:block;margin:0 0 2px;padding:0;background:none;border:0;border-radius:0;font-size:13px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--accent-strong)}
+.vote-grid .candidate-tag,.vote-contest .candidate-tag{display:none}   /* on the ballot the position is already the heading */
+:root .theme-dark.site-frame{background:var(--paper)}
+:root .btn,:root .btn-primary,:root .btn-secondary,:root .nav-actions .btn{box-shadow:none}
+:root .theme-dark .topbar{background:var(--surface)}
+:root .two-col .card,:root .two-col>div>.card{background:var(--surface);border-color:var(--line)}
+:root .icon-badge-indigo,:root .icon-badge-rose,:root .icon-badge-teal{background:var(--tint);color:var(--accent-strong)}
+@media(max-width:860px){:root .hero-panel:after{display:none}}   /* last, so the ballot sketch never shows on phones */
+:root .two-col .card,:root .two-col>div>.card,:root .two-col>div>.card:nth-child(n){background-image:none;background-color:var(--surface);border-color:var(--line)}
+@media(max-width:680px){:root .footer-inner{padding-inline:16px}}
+
+/* ---- Review page: the choice is the main thing, the contest name is the label ---- */
+:root .review-title{font-size:clamp(28px,4.4vw,40px);font-weight:650;letter-spacing:-.03em;line-height:1.12;margin:8px 0 6px}
+:root .review-item{padding:18px 20px;align-items:center}
+:root .review-item .eyebrow{font-size:13px;color:var(--muted)}
+:root .review-item strong{font-size:13px;font-weight:500;color:var(--muted)}
+:root .review-item p{font-size:18px;font-weight:650;letter-spacing:-.015em;color:var(--ink);margin:2px 0 0}
+:root .review-item .btn{flex:none}
+:root .review-warning{background:var(--surface);border:1px solid var(--line);border-left:4px solid #b45309;color:var(--ink)}
+:root .review-warning strong{color:#92400e;font-size:inherit;font-weight:700}
+:root .theme-dark .review-warning strong{color:#f5b971}
+@media(max-width:680px){:root .vote-sticky{padding-inline:16px}}
+
+/* ---- Receipt: the one screen a voter must not misread ---- */
+:root .receipt{max-width:640px;margin-inline:auto;padding:40px 36px}
+:root .receipt:after,:root .bm-stamp{display:none}                        /* the rotated "vote recorded" stamp repeated the status pill */
+:root .receipt-seal{background:var(--accent);border:0;box-shadow:0 0 0 10px var(--tint);width:76px;height:76px;margin:0 auto 26px}
+:root .receipt h1{font-size:clamp(28px,5vw,36px);font-weight:650;letter-spacing:-.03em;margin:18px 0 10px}
+:root .receipt p{line-height:1.6}
+:root .receipt-status{font-size:14px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted);margin:10px 0 0}
+:root .receipt-hash{display:block;font-size:15px;line-height:1.75;word-break:break-all;color:var(--ink)}
+:root .receipt-note{font-size:13px;line-height:1.55;color:var(--muted)}
+:root .receipt [class*=label],:root .receipt .eyebrow{letter-spacing:0;text-transform:none;font-size:13px;font-weight:600}
+@media(max-width:680px){:root .receipt{padding:28px 18px}:root .receipt-hash{font-size:13px}}
+
+/* ===== Staff console: calm, scannable, built for a long election day ===== */
+:root .console-shell{grid-template-columns:232px minmax(0,1fr);gap:32px;margin-top:12px}
+:root .console-nav{top:84px;padding:8px;border-radius:var(--r-lg);box-shadow:none}
+:root .console-nav a{min-height:42px;padding:9px 14px;border-radius:var(--r-md);font-size:14.5px;font-weight:500;color:var(--muted)}
+:root .console-nav a:hover{background:var(--paper);color:var(--ink)}
+:root .console-nav a.active{background:var(--tint);color:var(--accent-strong);font-weight:650;box-shadow:inset 3px 0 0 var(--accent)}
+:root .count-badge{background:#b45309;color:#fff;min-width:22px;height:22px;border-radius:99px;font-size:12px;font-weight:700}
+:root .console-body .home-section{margin-top:0}
+:root .console-body .home-section .eyebrow{font-size:13px}
+:root .console-body h2{font-size:22px;font-weight:650;letter-spacing:-.025em}
+:root .console-body h3{font-size:16px;font-weight:650;letter-spacing:-.01em}
+:root .status-strip{font-size:14px;margin:4px 0 8px}
+
+/* the banner that says something is waiting for this administrator */
+:root .form-message:has(a[href="#controls"]){background:#fff7ed;border:1px solid #fdba74;border-left:4px solid #b45309;color:var(--ink);display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+:root .form-message:has(a[href="#controls"]) a{font-weight:600;color:#92400e}
+:root .theme-dark .form-message:has(a[href="#controls"]){background:#2b1d0e;border-color:#7c4a14;color:var(--ink)}
+:root .theme-dark .form-message:has(a[href="#controls"]) a{color:#f5b971}
+
+/* overview */
+:root .next-step{border-radius:var(--r-md);border-left:3px solid var(--accent);padding:14px 18px;font-size:15.5px}
+:root .next-step strong{font-size:13px;letter-spacing:0;text-transform:none;font-weight:650}
+:root .admin-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+@media(min-width:1100px){:root .admin-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+:root .stat-card{padding:16px 18px;border-radius:var(--r-lg);background:var(--surface);overflow:visible}
+:root .stat-card:before{display:none}
+:root .stat-card .stat-top{font-size:13px;font-weight:500;color:var(--muted)}
+:root .stat-card strong{font:650 32px/1.1 var(--sans);letter-spacing:-.03em;margin-top:8px;font-variant-numeric:tabular-nums}
+:root .stat-card small{font-size:12.5px}
+.turnout-bar{height:10px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:14px}
+.turnout-bar span{display:block;height:100%;background:var(--accent);border-radius:99px;transition:width .6s ease}
+.updated-at{margin:8px 0 0;font-size:12.5px;color:var(--muted)}
+.check-count{font-size:13px;font-weight:500;color:var(--muted)}
+:root .readiness-list{gap:0}
+:root .readiness-list li{font-size:14.5px;padding:10px 0;border-bottom:1px solid var(--line);flex-wrap:wrap;gap:4px 12px}
+:root .readiness-list li:last-child{border-bottom:0}
+:root .readiness-list li>span:first-child{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;font-weight:700}
+:root .readiness-list li.ok>span:first-child{background:var(--ok-bg);color:var(--success)}
+:root .readiness-list li.bad>span:first-child{background:var(--bad-bg);color:var(--danger)}
+:root .readiness-list li>span:nth-child(2){flex:1 1 auto}
+:root .readiness-list li strong{font-size:13px;font-weight:600;color:var(--muted)}
+:root .readiness-list li.bad strong{color:var(--danger)}
+:root .readiness-list li small{flex:1 1 100%;padding-left:34px;font-size:13px;color:var(--muted)}
+
+/* approvals, support, people */
+:root .control-row{gap:10px;margin:10px 0}
+:root .plain-list>li{padding:12px 0;border-bottom:1px solid var(--line)}
+:root .plain-list>li:last-child{border-bottom:0}
+:root .results-table{width:100%;font-size:14px}
+:root .results-table th{font-size:13px;font-weight:600;color:var(--muted);text-align:left}
+:root .results-table tbody tr{border-top:1px solid var(--line)}
+:root .results-table td,:root .results-table th{padding:12px 14px}
+@media(max-width:860px){:root .console-shell{grid-template-columns:1fr;gap:12px}:root .console-nav{top:60px;box-shadow:0 1px 0 var(--line);border-radius:var(--r-md)}:root .console-nav a.active{box-shadow:none}}
+:root .readiness-list li.ok,:root .readiness-list li.bad{color:var(--ink)}
+:root .console-body .card>p:first-child{margin-bottom:14px}
+:root .readiness-list li strong{margin-left:auto;white-space:nowrap}
+@media(max-width:680px){:root .console-body .results-table{display:block;overflow-x:auto;white-space:nowrap}:root .console-body .results-table td,:root .console-body .results-table th{padding:10px 12px}}
+
+/* ---- Support filters and the post-voting checklist ---- */
+.chip-row{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.chip{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 14px;border:1px solid var(--line-strong);border-radius:99px;background:var(--surface);font-size:14px;font-weight:500;color:var(--ink);transition:background .15s,border-color .15s}
+.chip:hover{background:var(--paper)}
+.chip[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--surface);font-weight:600}
+.chip-n{font-size:12.5px;font-weight:600;min-width:20px;padding:1px 6px;border-radius:99px;background:var(--paper);color:var(--muted);text-align:center;font-variant-numeric:tabular-nums}
+.chip[aria-pressed=true] .chip-n{background:rgba(255,255,255,.18);color:inherit}
+:root .theme-dark .chip[aria-pressed=true] .chip-n{background:rgba(0,0,0,.15)}
+.runbook{list-style:none;counter-reset:step;margin:14px 0 18px;padding:0;display:grid;gap:0;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.runbook li{counter-increment:step;display:grid;grid-template-columns:28px 1fr;column-gap:14px;padding:14px 18px;border-top:1px solid var(--line);background:var(--surface)}
+.runbook li:first-child{border-top:0}
+.runbook li:before{content:counter(step);grid-row:span 2;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:600;border:1.5px solid var(--line-strong);color:var(--muted)}
+.runbook li strong{font-size:15px;font-weight:650}
+.runbook li span{font-size:14px;color:var(--muted);line-height:1.5}
+.runbook li.done:before{content:"✓";background:var(--ok-bg);border-color:transparent;color:var(--success)}
+.runbook li.current{background:var(--tint)}
+.runbook li.current:before{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.runbook li:not(.done):not(.current) strong{color:var(--muted)}
+
+/* first-run wizard */
+.field-group{border:0;margin:22px 0 0;padding:18px 0 0;border-top:1px solid var(--line)}
+.field-group legend{padding:0 10px 0 0;font-weight:600;font-size:15px;color:var(--ink)}
+
+.staff-entry{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding:20px 24px;margin:28px 0 8px}
+.staff-entry h2{font-size:18px;margin:0 0 4px}.staff-entry p{margin:0;color:var(--muted)}
+
+/* guided setup */
+.setup-steps{list-style:none;margin:16px 0 0;padding:0;border:1px solid var(--line);border-radius:var(--r-lg);overflow:hidden}
+.setup-steps li{display:grid;grid-template-columns:30px 1fr auto;align-items:center;gap:14px;padding:13px 16px;border-top:1px solid var(--line);background:var(--surface)}
+.setup-steps li:first-child{border-top:0}
+.setup-steps .mark{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:700;border:1.5px solid var(--line-strong);color:var(--muted)}
+.setup-steps li.done .mark{background:var(--ok-bg);border-color:transparent;color:var(--success)}
+.setup-steps li.next{background:var(--tint)}.setup-steps li.next .mark{background:var(--accent);border-color:var(--accent);color:#fff}
+.setup-steps .what{display:grid;gap:2px;min-width:0}.setup-steps .what small{color:var(--muted);font-size:13.5px}
+.step-go{font:inherit;font-size:13.5px;font-weight:600;padding:7px 14px;border-radius:99px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);cursor:pointer;white-space:nowrap}
+.step-go.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.step-go:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+[id^=setup-step-]{scroll-margin-top:84px}[id^=setup-step-]:focus{outline:none}
+@media(max-width:560px){.setup-steps li{grid-template-columns:30px 1fr}.setup-steps .step-go{grid-column:2;justify-self:start}}
+
+/* turnout panels (Overview) */
+.hour-chart{width:100%;height:auto;display:block;overflow:visible}
+.hour-chart .axis{stroke:var(--line-strong);stroke-width:1}.hour-chart .axis.faint{stroke:var(--line);stroke-dasharray:3 4}
+.hour-chart .tick{font-size:10.5px;fill:var(--muted)}
+.hour-chart .bar-online{fill:var(--accent)}.hour-chart .bar-lab{fill:#c2761b}
+.hour-chart rect{rx:1.5}
+.chart-key{display:flex;gap:14px;align-items:center;color:var(--muted);font-size:13px;margin:6px 0}
+.chart-key .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}.chart-key .sw.online{background:var(--accent)}.chart-key .sw.lab{background:#c2761b}
+details>summary{cursor:pointer;color:var(--accent);font-size:14px;margin:4px 0}
+.data-table{border-collapse:collapse;margin:8px 0;font-size:14px}.data-table th,.data-table td{padding:5px 14px 5px 0;text-align:left;border-top:1px solid var(--line)}
+.group-list{list-style:none;margin:6px 0;padding:0}
+.group-list li{display:grid;grid-template-columns:minmax(80px,1.1fr) 2fr minmax(110px,auto);align-items:center;gap:12px;padding:7px 0;border-top:1px solid var(--line)}
+.group-list li:first-child{border-top:0}.g-name{font-weight:600;overflow-wrap:anywhere}.g-num{text-align:right;font-variant-numeric:tabular-nums}.g-num small{color:var(--muted)}
+.turnout-bar.small{height:8px;margin:0}
+.lookup-result{margin-top:12px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--paper);display:grid;gap:6px;justify-items:start}.lookup-result p{margin:0}
+@media(max-width:560px){.group-list li{grid-template-columns:1fr auto}.group-list li .turnout-bar{grid-column:1/-1;order:3}}
+.home-section>.card+.card{margin-top:16px}

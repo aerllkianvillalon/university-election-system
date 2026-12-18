@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'">
+<title>Election count</title>
+<style>
+:root{--ink:#0d1b21;--muted:#52636b;--line:#d5dde0;--paper:#f5f6f7;--card:#fff;--accent:#0a6b62;--tint:#e7f3f1;--bad:#a4262c;--badbg:#fbeaea;--good:#0f6b3a;--goodbg:#e1f3e8;--warnbg:#fff4d6}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 64px}h1{font-size:28px;margin:8px 0 4px}h2{font-size:20px;margin:0 0 8px}h3{margin:18px 0 6px}
+p{margin:.4em 0}small{display:block;color:var(--muted)}.lead{color:var(--muted)}
+.net{padding:10px 14px;border-radius:10px;margin:14px 0;font-weight:600}.net.good{background:var(--goodbg);color:var(--good)}.net.warn{background:var(--warnbg);color:#6b4b00}
+[role=tablist]{display:flex;gap:6px;margin:18px 0 12px;flex-wrap:wrap}[role=tab]{font:inherit;font-weight:600;padding:9px 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--ink)}
+[role=tab][aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+section[role=tabpanel]{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px}
+.step{border-top:1px solid var(--line);padding:14px 0}.step:first-of-type{border-top:0}.step h2 span{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--tint);color:var(--accent);font-size:14px;margin-right:8px}
+button{font:inherit;font-weight:600;padding:9px 16px;border-radius:99px;border:1px solid var(--line);background:var(--card);cursor:pointer;color:var(--ink)}button.primary{background:var(--accent);border-color:var(--accent);color:#fff}button:disabled{opacity:.45;cursor:not-allowed}button.link{border:0;background:none;color:var(--accent);padding:0 4px;text-decoration:underline}
+button:focus-visible,input:focus-visible,[role=tab]:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[type=file]{display:block;margin:8px 0;max-width:100%}.note{padding:8px 12px;border-radius:8px;background:var(--paper)}.note.good{background:var(--goodbg);color:var(--good)}.note.bad{background:var(--badbg);color:var(--bad)}
+.warn-box{background:var(--warnbg);border-radius:10px;padding:10px 14px}.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+table{width:100%;border-collapse:collapse;margin:12px 0}caption{text-align:left;font-weight:700;padding:4px 0}th,td{padding:6px 8px;border-top:1px solid var(--line);text-align:left}td{text-align:right;font-variant-numeric:tabular-nums}ul{padding-left:20px;margin:6px 0}
+</style></head>
+<body><main>
+<h1>Election count</h1>
+<p class="lead">Make the election keys, count the votes, and check a results file. This page does everything on this computer and sends nothing anywhere.</p>
+<div id="net" class="net" role="status"></div>
+<div role="tablist" aria-label="Tasks"><button role="tab" id="tab-keys" aria-controls="panel-keys">Make keys</button><button role="tab" id="tab-count" aria-controls="panel-count">Count the votes</button><button role="tab" id="tab-check" aria-controls="panel-check">Check results</button></div>
+
+<section role="tabpanel" id="panel-keys" aria-labelledby="tab-keys" hidden>
+<h2>Make the election keys</h2>
+<p>Do this once, before the election, with the five key holders in the room and this computer offline. It makes the public keys for the system, one signing key for the chair, and five key shares. Any three shares can count the votes later; fewer cannot.</p>
+<p><button type="button" id="make" class="primary">Make the keys</button></p><div id="keys-out"></div>
+</section>
+
+<section role="tabpanel" id="panel-count" aria-labelledby="tab-count" hidden>
+<div class="step"><h2><span>1</span>Load the sealed ballots</h2><p>The file IT made with <code>ev export-ballots</code> after voting closed. Load one file per chain.</p>
+<input type="file" id="f-ballots" accept=".json,application/json" aria-label="Ballots file"><div id="ballots-note" class="note">No file chosen.</div></div>
+<div class="step"><h2><span>2</span>Add three key shares</h2><p>Each key holder adds their own file. Disconnect the computer first.</p>
+<input type="file" id="f-shares" multiple aria-label="Key share files"><ul id="shares-list"></ul><div id="shares-note" class="note"></div></div>
+<div class="step"><h2><span>3</span>Add the signing key</h2><p>The chair’s <code>signing.key</code>. It signs the results so anyone can check them.</p>
+<input type="file" id="f-sign" aria-label="Signing key file"><div id="sign-note" class="note"></div></div>
+<div class="step"><h2><span>4</span>Count</h2><p><button type="button" id="go" class="primary" disabled>Count the votes</button></p><div id="count-out" aria-live="polite"></div></div>
+</section>
+
+<section role="tabpanel" id="panel-check" aria-labelledby="tab-check" hidden>
+<h2>Check a results file</h2><p>Choose a <code>results.json</code> and the committee’s <code>signing.pub</code>. This confirms the file is exactly what the committee signed.</p>
+<label>results.json <input type="file" id="f-results" accept=".json,application/json"></label><label>signing.pub <input type="file" id="f-pub"></label>
+<div id="check-out" class="note" role="status" aria-live="polite">Choose both files.</div>
+</section>
+</main>
+<!--SCRIPT-->
+</body></html>

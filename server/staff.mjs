@@ -31,6 +31,13 @@ export function mountStaff(app, d) {
   app.param('id', (req, res, next, id) => /^[0-9a-f-]{36}$/i.test(id) ? next() : res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Not found.' } }));   // a malformed id is a 404, never a database error
   const A = requireStaff('ADMIN');
   app.get('/api/admin/elections/:id/turnout', A, async (req, res) => { try { res.json((await pool.query('SELECT admin.turnout($1,$2) AS t', [req.params.id, req.staff.staff_id])).rows[0].t); } catch (e) { dbErr(res, e); } });
+  // Turnout by group and by hour, and "has this Student ID voted?" for reminding people. Aggregates and a yes/no only: nothing here can show how anyone voted.
+  app.get('/api/admin/elections/:id/turnout/details', A, async (req, res) => { try { res.set('Cache-Control', 'no-store').json((await pool.query('SELECT admin.turnout_details($1,$2) AS t', [req.params.id, req.staff.staff_id])).rows[0].t); } catch (e) { dbErr(res, e); } });
+  app.post('/api/admin/elections/:id/voter-status', A, async (req, res) => {
+    if (!(await allow(`staff:lookup:${req.staff.staff_id}`, 120, 600))) return tooMany(res);      // one at a time by hand is fine; scraping the roll is not
+    const student = String(req.body?.studentId ?? '').trim().slice(0, 64);
+    try { res.set('Cache-Control', 'no-store').json((await pool.query('SELECT admin.voter_status($1,$2,$3) AS s', [req.params.id, req.staff.staff_id, student])).rows[0].s); }
+    catch (e) { if (String(e.message).includes('GATE:BAD_STUDENT_ID')) return res.status(400).json({ error: { code: 'BAD_STUDENT_ID', message: 'Enter a Student ID of 1 to 32 characters.' } }); dbErr(res, e); } });
   app.post('/api/admin/elections/:id/actions', A, async (req, res) => { const { action, params } = req.body || {};
     try { res.json({ approvalId: (await pool.query('SELECT admin.request_action($1,$2,$3,$4) AS id', [req.params.id, String(action), params ?? {}, req.staff.staff_id])).rows[0].id }); } catch (e) { dbErr(res, e); } });
   app.post('/api/admin/approvals/:id/approve', A, async (req, res) => { try { await pool.query('SELECT admin.approve($1,$2)', [req.params.id, req.staff.staff_id]); res.json({ ok: true }); } catch (e) { dbErr(res, e); } });

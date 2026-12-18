@@ -1,5 +1,7 @@
 -- The API connects as app_api: no table owner rights, no access to ballots or participation, execute only on named functions.
-DO $$BEGIN CREATE ROLE app_api LOGIN PASSWORD 'devpass'; EXCEPTION WHEN duplicate_object THEN NULL; END$$;
+-- Created WITHOUT a password on purpose: nobody can sign in as app_api until the installer sets one (ALTER ROLE app_api PASSWORD '...'; see docs/INSTALL.md).
+-- The development and test scripts set a throw-away password themselves.
+DO $$BEGIN CREATE ROLE app_api LOGIN; EXCEPTION WHEN duplicate_object THEN NULL; END$$;
 ALTER FUNCTION security.hit(text,int,int) SECURITY DEFINER SET search_path = pg_catalog, public;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA org, election, participation, ballots, identity, security, ops, admin FROM PUBLIC;
 GRANT USAGE ON SCHEMA election, identity, security, ballots TO app_api;

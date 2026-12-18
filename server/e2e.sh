@@ -2,6 +2,7 @@
 # End-to-end check: register -> login -> vote -> retry -> second nonce. Needs local Postgres; run from repo root.
 set -u; DB=evapi; dropdb --if-exists $DB 2>/dev/null; createdb $DB
 for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 $DB -f $f >/dev/null || exit 1; done   # every migration, so this test cannot drift behind the schema
+psql -X -q $DB -c "ALTER ROLE app_api PASSWORD 'devpass'" >/dev/null   # development/test only: the migration creates the account without a password
 read E V < <(psql -X -tA $DB <<'SQL' | tr '|' ' '
 WITH o AS (INSERT INTO org.organizations(slug,name) VALUES ('bsit','BS IT Society') RETURNING id),
 e AS (INSERT INTO election.elections(org_id,status,opens_at,closes_at) SELECT id,'OPEN',now()-interval '1h',now()+interval '1h' FROM o RETURNING id),

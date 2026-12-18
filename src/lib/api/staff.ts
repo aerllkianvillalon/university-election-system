@@ -1,4 +1,5 @@
 // Staff console API (live server only). Every refusal the server can give has a plain-English message here; nothing shows a raw code to a person.
+import { postJson } from './csrf';
 export type StaffElection = { id: string; status: string; paused: boolean; frozen: boolean; opensAt: string | null; closesAt: string | null; certifiedAt: string | null; freezeByMe: boolean; freezeConfirmed: boolean };
 export type StaffMe = { name: string; username: string; role: string; organization: string; elections: StaffElection[]; recoveryCodesLeft: number; recovered: boolean };
 export type Person = { id: string; name: string; username: string; role: 'ADMIN' | 'PROCTOR' | 'OBSERVER'; status: 'INVITED' | 'ACTIVE' | 'DISABLED'; createdAt: string; me: boolean };
@@ -8,11 +9,26 @@ export type Pending = { id: string; action: string; params: { minutes?: number }
 export type Done = { action: string; params: { minutes?: number }; initiator: string; approver: string; at: string };
 export type Readiness = { ready: boolean; checks: { name: string; ok: boolean; detail: string }[] };
 export type Turnout = { eligible: number; online: number; lab: number };
+export type TurnoutGroup = { value: string; eligible: number; voted: number };
+export type TurnoutDetails = { groups: { program: TurnoutGroup[]; year: TurnoutGroup[]; section: TurnoutGroup[] }; noGroup: number; hourly: { hour: string; online: number; lab: number }[] };
+export type VoterStatus = { onRoll: boolean; registered: boolean; voted: boolean; channel: 'ONLINE' | 'LAB' | null };
 export type SupportRow = { id: string; ref: string; kind: 'protest' | 'dispute' | 'report'; student_id: string | null; subject: string | null; details: string; url: string | null; on_roll: boolean; session_verified: boolean; status: string; note: string | null; created_at: string };
 export type ResultsStatus = { status: string; inbox: number; participation: number; chains: { chain: string; ballots: number; imported: boolean; matches: boolean }[]; certifyBlocker: string | null };
 export type AuditEntry = { seq: number; at: string; action: string; by: string | null; detail: Record<string, unknown>; hash: string };
 export type AuditCheck = { ok: boolean; checked: number; head: string };
 export type Call<T> = { ok: true; data: T } | { ok: false; code: string; status: number; message: string };
+
+export type FirstRunResult = { electionId: string; days: number; admins: { name: string; username: string; code: string }[] };
+/** Starts a brand-new installation: the organization, an empty election and its first two administrators. Works once, with the installer's setup key. */
+export async function startFirstRun(token: string, orgName: string, admins: { name: string; username: string }[]): Promise<{ ok: true; data: FirstRunResult } | { ok: false; message: string }> {
+  try {
+    const res = await postJson('/api/first-run', { token, orgName, admins });
+    const body = (await res.json().catch(() => null)) as (FirstRunResult & { error?: { message?: string } }) | null;
+    if (res.ok && body && !body.error) return { ok: true, data: body };
+    if (res.status === 429) return { ok: false, message: 'Too many attempts. Wait a few minutes and try again.' };
+    return { ok: false, message: body?.error?.message ?? 'We couldn’t set up the election. Try again.' };
+  } catch { return { ok: false, message: 'Cannot reach the server.' }; }
+}
 
 export const ACTIONS = ['lock', 'open', 'pause', 'resume', 'extend', 'close', 'unfreeze', 'certify'] as const;
 export type ActionName = (typeof ACTIONS)[number];
@@ -25,6 +41,7 @@ const MESSAGES: Record<string, string> = {
   NOT_FOUND: 'That item no longer exists or has already been handled.',
   VALIDATION_FAILED: 'Check what you entered and try again.',
   RATE_LIMITED: 'Too many attempts. Wait a few minutes and try again.',
+  BAD_STUDENT_ID: 'Enter a Student ID of 1 to 32 characters.',
   GATE_BAD_STATE: 'That is not possible in the election’s current state.',
   GATE_NO_ELECTION: 'That election does not exist.',
   GATE_NO_POSITIONS: 'The election has no positions yet.',
@@ -63,10 +80,9 @@ const MESSAGES: Record<string, string> = {
 };
 export const explain = (code: string | null | undefined): string => (code ? MESSAGES[code] ?? 'That is not allowed right now.' : '');
 
-async function csrf(): Promise<string> { return ((await (await fetch('/api/csrf', { credentials: 'same-origin' })).json()) as { token: string }).token; }
 async function call<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<Call<T>> {
   try {
-    const res = await fetch(path, { method, credentials: 'same-origin', headers: method === 'POST' ? { 'Content-Type': 'application/json', 'X-CSRF-Token': await csrf() } : {}, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined });
+    const res = method === 'POST' ? await postJson(path, body ?? {}) : await fetch(path, { method, credentials: 'same-origin' });
     const json = (await res.json().catch(() => null)) as (T & { error?: { code?: string } }) | null;
     if (res.ok) return { ok: true, data: json as T };
     const raw = json?.error?.code ?? '';
@@ -113,6 +129,8 @@ export const staff = {
   logout: () => call<{ ok: boolean }>('POST', '/api/staff/logout'),
   readiness: (id: string) => call<Readiness>('GET', `${R(id)}/readiness`),
   turnout: (id: string) => call<Turnout>('GET', `${R(id)}/turnout`),
+  turnoutDetails: (id: string) => call<TurnoutDetails>('GET', `${R(id)}/turnout/details`),
+  voterStatus: (id: string, studentId: string) => call<VoterStatus>('POST', `${R(id)}/voter-status`, { studentId }),
   approvals: (id: string) => call<{ pending: Pending[]; recent: Done[] }>('GET', `${R(id)}/approvals`),
   request: (id: string, action: ActionName, params?: { minutes: number }) => call<{ approvalId: string }>('POST', `${R(id)}/actions`, { action, params }),
   approve: (approvalId: string) => call<{ ok: boolean }>('POST', `/api/admin/approvals/${approvalId}/approve`),
@@ -136,7 +154,7 @@ export const staff = {
   addCandidate: (id: string, positionId: string, name: string, platform: string) => call<{ id: string }>('POST', `${R(id)}/candidates`, { positionId, name, ...(platform ? { platform } : {}) }),
   removePosition: (id: string, positionId: string) => call<{ ok: boolean }>('POST', `${R(id)}/positions/${positionId}/remove`),
   removeCandidate: (id: string, candidateId: string) => call<{ ok: boolean }>('POST', `${R(id)}/candidates/${candidateId}/remove`),
-  importRoll: (id: string, rows: { studentId: string; email?: string; attrs?: Record<string, string> }[]) => call<{ ok: true; inserted: number } | { ok: false; errors: { row: number; reason: string }[] }>('POST', `${R(id)}/roll`, { rows }),
+  importRoll: (id: string, rows: { studentId: string; email?: string; attrs?: Record<string, string> }[]) => call<{ ok: true; inserted: number; carried?: number } | { ok: false; errors: { row: number; reason: string }[] }>('POST', `${R(id)}/roll`, { rows }),
   clearRoll: (id: string) => call<{ removed: number }>('POST', `${R(id)}/roll/clear`),
   issueVouchers: (id: string) => call<{ issued: number; vouchers: { studentId: string; code: string }[] }>('POST', `${R(id)}/vouchers/generate`),
   setElectionKey: (id: string, publicKey: string) => call<{ ok: boolean; fingerprint: string }>('POST', `${R(id)}/key`, { publicKey }),

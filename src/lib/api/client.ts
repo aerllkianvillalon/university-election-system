@@ -1,5 +1,6 @@
 import type { ResultsProof, Lifecycle, ElectionStatus, Organization, ApiResult, AuthRequest, BallotDraft, CertifiedResult, Election, OrganizationElection, Receipt, Choices, RegisterRequest, SelectionMap, SupportKind } from './types';
 import { GENERIC_FAILURE_MESSAGE } from './types';
+import { postJson } from './csrf';
 
 const DRAFT_KEY = 'ctu.ballot.v1';
 const DRAFT_TTL = 10 * 60 * 1000;
@@ -38,12 +39,26 @@ function writeDraft(selections: SelectionMap, electionId = 'election-current'): 
   if (hasSession()) window.sessionStorage.setItem(DRAFT_KEY, JSON.stringify(memoryDraft));
 }
 
-const ELECTION_ID = (import.meta.env.VITE_ELECTION_ID as string | undefined) ?? '';   // single-election deployments; multi-election selection comes later
+// Which election this site is for. A site built with VITE_ELECTION_ID uses that; otherwise it asks the server once at start (see resolveSite), which is what lets
+// an installation be started from the browser without rebuilding the site. Single-election deployments; multi-election selection comes later.
+let ELECTION_ID = (import.meta.env.VITE_ELECTION_ID as string | undefined) ?? '';
+/** What the server said about this installation at start: true only while nothing is set up yet and the owner enabled first-run. */
+export const siteInfo = { firstRun: false, empty: false, enabled: false };
+export async function resolveSite(timeoutMs = 4000): Promise<void> {
+  try {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), timeoutMs);
+    const r = await fetch('/api/site', { credentials: 'same-origin', signal: ctl.signal }).finally(() => clearTimeout(t));
+    if (!r.ok) return;
+    const b = (await r.json()) as { electionId?: string | null; firstRun?: boolean; empty?: boolean; enabled?: boolean };
+    if (!ELECTION_ID && typeof b.electionId === 'string') ELECTION_ID = b.electionId;
+    siteInfo.firstRun = b.firstRun === true; siteInfo.empty = b.empty === true; siteInfo.enabled = b.enabled === true;
+  } catch { /* offline or demo build: the site works as before */ }
+}
 async function liveAuth(path: string, body: Record<string, unknown>): Promise<ApiResult<{ displayName: string }>> {
   try {
-    const csrf = (await (await fetch('/api/csrf', { credentials: 'same-origin' })).json()) as { token: string };
-    const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.token }, body: JSON.stringify({ electionId: ELECTION_ID, ...body }) });
+    const res = await postJson(path, { electionId: ELECTION_ID, ...body });
     if (res.status === 429) return { ok: false, message: 'Too many attempts. Try again in a minute.' };
+    if (res.ok) dropCaches();   // signed in (or registered): what the server tells this browser has changed
     return res.ok ? { ok: true, data: { displayName: 'Voter' } } : { ok: false, message: GENERIC_FAILURE_MESSAGE };   // one message for every failure
   } catch { return { ok: false, message: GENERIC_FAILURE_MESSAGE }; }
 }
@@ -54,15 +69,14 @@ const AVATAR_HUES: [string, string][] = [['#0f766e', '#2a9d8f'], ['#4648b8', '#7
 function avatar(name: string): string {   // candidates have no photos yet: a friendly initials tile instead of a blank silhouette
   const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?';
   const [a, b] = AVATAR_HUES[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % AVATAR_HUES.length]!;
-  return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="400" height="200" fill="url(#g)"/><circle cx="330" cy="30" r="90" fill="#fff" opacity=".08"/><circle cx="60" cy="190" r="70" fill="#fff" opacity=".08"/><text x="200" y="118" text-anchor="middle" font-family="Georgia,serif" font-size="72" font-weight="700" fill="#fff">${initials}</text></svg>`);
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="200" height="200" fill="url(#g)"/><text x="100" y="100" dy=".35em" text-anchor="middle" font-family="Inter,Arial,sans-serif" font-size="78" font-weight="600" fill="#fff">${initials}</text></svg>`);
 }
 async function liveGet<T>(path: string): Promise<{ status: number; body: T | null }> {
   try { const r = await fetch(path, { credentials: 'same-origin' }); return { status: r.status, body: r.ok ? ((await r.json()) as T) : null }; } catch { return { status: 0, body: null }; }
 }
 async function livePostJson(path: string, body: unknown): Promise<{ status: number; body: { receipt?: string; error?: { code: string } } | null }> {
   try {
-    const csrf = (await (await fetch('/api/csrf', { credentials: 'same-origin' })).json()) as { token: string };
-    const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.token }, body: JSON.stringify(body) });
+    const r = await postJson(path, body);
     return { status: r.status, body: await r.json().catch(() => null) };
   } catch { return { status: 0, body: null }; }
 }
@@ -72,7 +86,23 @@ function when(iso: string | null | undefined): string {   // the UI shows "Octob
   return `${FMT({ month: 'long', day: 'numeric', year: 'numeric' }, d)} · ${FMT({ hour: 'numeric', minute: '2-digit' }, d)}`;
 }
 // One call builds the organization and election from the real server. Contests come only with a session (the server scopes them to the voter).
+// Every page asks for the election and the voter's ballot, and the home, candidates, status and ballot pages each used to repeat the same two requests
+// as the voter moved between them. The answer is now shared for a few seconds (one request at a time, and not kept if the network failed).
+// Anything that changes what the server would say (signing in or out, voting) clears it, and the vote itself never uses it.
+const CACHE_MS = 8000;
+let ctxCache: { at: number; promise: Promise<{ value: OrganizationElection; cacheable: boolean }> } | null = null;
+let meCache: { at: number; promise: Promise<{ status: number; body: LiveMe | null }> } | null = null;
+type LiveMe = { electionId: string; studentId?: string; hasVoted: boolean };
+function dropCaches(): void { ctxCache = null; meCache = null; }
 async function liveContext(): Promise<OrganizationElection> {
+  if (!ctxCache || Date.now() - ctxCache.at > CACHE_MS) { const mine = { at: Date.now(), promise: loadContext() }; ctxCache = mine; void mine.promise.then((r) => { if (!r.cacheable && ctxCache === mine) ctxCache = null; }, () => { if (ctxCache === mine) ctxCache = null; }); }
+  return (await ctxCache.promise).value;
+}
+function liveMe(): Promise<{ status: number; body: LiveMe | null }> {
+  if (!meCache || Date.now() - meCache.at > CACHE_MS) { const mine = { at: Date.now(), promise: liveGet<LiveMe>('/api/me') }; meCache = mine; void mine.promise.then((r) => { if (r.status === 0 && meCache === mine) meCache = null; }); }
+  return meCache.promise;
+}
+async function loadContext(): Promise<{ value: OrganizationElection; cacheable: boolean }> {
   const [infoRes, ballotRes] = await Promise.all([liveGet<LiveInfo>(`/api/elections/${ELECTION_ID}/info`), liveGet<{ contests: LiveContest[] }>(`/api/elections/${ELECTION_ID}/ballot`)]);
   const info = infoRes.body, signedIn = ballotRes.status === 200, name = info?.organization ?? 'Student';
   const open = info?.status === 'OPEN', held = open && (info?.paused || info?.frozen);
@@ -82,8 +112,8 @@ async function liveContext(): Promise<OrganizationElection> {
   const election: Election = { id: ELECTION_ID, organizationId: 'live', title: `${name} election`, status, phase, opensAt: when(info?.opensAt), closesAt: when(info?.closesAt), turnout: 0, totalEligible: 0, signedIn,
     contests: (ballotRes.body?.contests ?? []).map((c) => ({ id: c.id, title: c.positionTitle, seats: c.seatCount, allowAbstain: c.allowAbstain,
       description: c.seatCount === 1 ? 'Choose one candidate for this position.' : `Select up to ${c.seatCount} candidates for this position.`,
-      candidates: c.candidates.map((k) => ({ id: k.id, name: k.name, program: '', tag: c.positionTitle.toUpperCase(), photo: k.hasPhoto ? `/api/elections/${ELECTION_ID}/candidates/${k.id}/photo` : avatar(k.name), photoAlt: k.hasPhoto ? `Portrait of ${k.name}` : '', statement: k.platformSummary ?? '' })) })) };
-  return { organization, election };
+      candidates: c.candidates.map((k) => ({ id: k.id, name: k.name, program: '', tag: c.positionTitle, photo: k.hasPhoto ? `/api/elections/${ELECTION_ID}/candidates/${k.id}/photo` : avatar(k.name), photoAlt: k.hasPhoto ? `Portrait of ${k.name}` : '', statement: k.platformSummary ?? '' })) })) };
+  return { value: { organization, election }, cacheable: infoRes.status !== 0 && ballotRes.status !== 0 };
 }
 const liveElection = async (): Promise<Election> => (await liveContext()).election;
 const REFUSAL: Record<string, string> = {   // cast_ballot refusals, in words a voter can act on
@@ -97,9 +127,8 @@ const HOLD = new Set(['FROZEN', 'PAUSED']);   // nothing was recorded, so the sa
 export const api = {
   async submitSupport(kind: SupportKind, fields: Record<string, string>): Promise<ApiResult<{ message: string; reference?: string }>> {
     try {
-      const csrf = (await (await fetch('/api/csrf', { credentials: 'same-origin' })).json()) as { token: string };
       const body = kind === 'claim' ? { electionId: ELECTION_ID, studentId: fields.studentId, claimCode: fields.claimCode, password: fields.password } : { electionId: ELECTION_ID, ...fields };
-      const res = await fetch(`/api/support/${kind}`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.token }, body: JSON.stringify(body) });
+      const res = await postJson(`/api/support/${kind}`, body);
       if (res.status === 429) return { ok: false, message: 'Too many attempts. Try again later.' };
       if (!res.ok) return { ok: false, message: GENERIC_FAILURE_MESSAGE };   // one message for every failure, so a claim form cannot be used to test codes or Student IDs
       if (kind === 'claim') return { ok: true, data: { message: 'Your account is ready. You can sign in now.' } };
@@ -114,8 +143,7 @@ export const api = {
   },
   async resetPassword(token: string, newPassword: string): Promise<ApiResult<{ message: string }>> {
     try {
-      const csrf = (await (await fetch('/api/csrf', { credentials: 'same-origin' })).json()) as { token: string };
-      const res = await fetch('/api/auth/reset', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf.token }, body: JSON.stringify({ token, newPassword }) });
+      const res = await postJson('/api/auth/reset', { token, newPassword });
       if (res.status === 429) return { ok: false, message: 'Too many attempts. Try again in a minute.' };
       return res.ok ? { ok: true, data: { message: 'Password updated. Sign in with your new password.' } } : { ok: false, message: 'This link is no longer valid. Request a new one.' };
     } catch { return { ok: false, message: GENERIC_FAILURE_MESSAGE }; }
@@ -141,7 +169,7 @@ export const api = {
     return { ok: false, reason: r.status === 429 ? 'busy' : 'unavailable' };
   },
   async getStatus(): Promise<{ eligible: boolean; ballot: 'not-started' | 'voted'; message: string; signedIn?: boolean }> {
-    { const me = await liveGet<{ hasVoted: boolean }>('/api/me');
+    { const me = await liveMe();
       if (!me.body) return { eligible: false, ballot: 'not-started', message: 'Sign in to see your voting status.', signedIn: false };
       return { eligible: true, signedIn: true, ballot: me.body.hasVoted ? 'voted' : 'not-started', message: me.body.hasVoted ? 'Your ballot was recorded. We are checking that it was counted.' : 'You’re eligible to vote in this election.' }; }
   },
@@ -167,12 +195,12 @@ export const api = {
       });
       const nonceKey = `ctuvote:nonce:${ELECTION_ID}`, nonce = sessionStorage.getItem(nonceKey) ?? crypto.randomUUID(); sessionStorage.setItem(nonceKey, nonce);   // same nonce on retry, so a retry can never double-vote
       const r = await livePostJson(`/api/elections/${ELECTION_ID}/ballot`, { nonce, round: 1, selections });
-      if (r.status === 200 && r.body?.receipt) { sessionStorage.removeItem(nonceKey); clearDraft(electionId);
+      if (r.status === 200 && r.body?.receipt) { sessionStorage.removeItem(nonceKey); clearDraft(electionId); dropCaches();
         return keepReceipt({ id: r.body.receipt.slice(0, 12).toUpperCase(), hash: r.body.receipt, recordedAt: new Date().toLocaleString('en-US', { timeZone: 'Asia/Manila' }), state: 'recorded' })!; }
       const code = r.body?.error?.code ?? '';
       if (r.status === 401) throw new Error('Your session expired. Sign in again to submit your ballot.');
       if (HOLD.has(code)) throw new Error(REFUSAL[code]);
-      if (REFUSAL[code]) { sessionStorage.removeItem(nonceKey); throw new Error(REFUSAL[code]); }
+      if (REFUSAL[code]) { sessionStorage.removeItem(nonceKey); dropCaches(); throw new Error(REFUSAL[code]); }
       if (r.status === 400 || r.status === 409) { sessionStorage.removeItem(nonceKey); throw new Error('Your ballot could not be accepted. Review your selections and try again.'); }
       throw new Error('We are checking your vote. Check your status before trying again.');   // network or server trouble: keep the nonce, never blind-resubmit
     }
@@ -184,6 +212,10 @@ export const api = {
     if (r.status === 429) return 'busy';
     if (!r.body) return r.status === 404 ? 'unknown' : 'error';
     return r.body.sealed ? 'sealed' : r.body.recorded ? 'recorded' : 'unknown';
+  },
+  async refreshReceipt(): Promise<Receipt | null> {   // asks the server once and returns the receipt as it now stands (the receipt page waits for this, then shows the new state)
+    if (lastReceipt?.state === 'recorded') { const r = await liveGet<{ sealed: boolean }>(`/api/elections/${ELECTION_ID}/receipt/${lastReceipt.hash}`); if (r.body?.sealed && lastReceipt) keepReceipt({ ...lastReceipt, state: 'sealed' }); }
+    return lastReceipt;
   },
   sealReceipt(): Receipt | null {
     {   // poll the chain; the next call returns the sealed state once the sealer has run
@@ -201,9 +233,10 @@ export const api = {
   async requestPasswordReset(identifier: string): Promise<ApiResult<{ message: string }>> {
     { const r = await liveAuth('/api/auth/forgot', { studentId: identifier }); return r.ok || r.message.startsWith('Too many') ? (r.ok ? { ok: true, data: { message: SUPPORT_DONE } } : r) : { ok: true, data: { message: SUPPORT_DONE } }; }
   },
-  async hasSession(): Promise<boolean> { return (await liveGet('/api/me')).status === 200; },
+  async hasSession(): Promise<boolean> { return (await liveMe()).status === 200; },
+  async getMe(): Promise<{ studentId: string } | null> { const me = await liveMe(); return me.body ? { studentId: me.body.studentId ?? '' } : null; },   // who is signed in, so a shared computer is obvious
   async logout(): Promise<void> {   // ends the SERVER session first; local state is cleared even if the call fails
-    await livePostJson('/api/auth/logout', {}); sessionStorage.removeItem(`ctuvote:nonce:${ELECTION_ID}`);
+    await livePostJson('/api/auth/logout', {}); dropCaches(); sessionStorage.removeItem(`ctuvote:nonce:${ELECTION_ID}`);
     api.clearBallot('logout');
   },
   genericFailure(): string { return GENERIC_FAILURE_MESSAGE; },

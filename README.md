@@ -44,9 +44,22 @@ The script writes development secrets to `/tmp/live.env`. Never run it on a mach
 
 ## Setting up an election
 
-1. Terminal (owner access to the database): `node server/staff-admin.mjs create-org ...`, `create-election --org <slug>`, then `invite ...` for at least two administrators (see the top of that file). Build the site with the printed `VITE_ELECTION_ID`.
-2. Browser, `/staff` then **Setup**: voting times, positions and candidates (with photos and who-can-vote rules), the voter roll (a header line such as `studentId,email,program,year` makes extra columns available for who-can-vote rules), voucher codes, and the two public keys.
-3. Then request **Lock the election** under Approvals and controls. A second administrator approves.
+**Easiest: from the browser (no terminal).** The person who installs the system does this once:
+
+1. Choose a long secret and put it in the API's environment: `BOOTSTRAP_TOKEN=<at least 16 characters>` (any password-manager password will do). Start the API and the site. Do not set `VITE_ELECTION_ID`; the site finds its election by itself.
+2. Open the site. While nothing is set up, it goes straight to **Set up your election**. Enter the setup key, the organization's name and **two** administrators (locking an election needs a second person to approve).
+3. The page shows a one-time code for each administrator, once. Hand each their code in person. They open **Staff sign-in → Set up your account**, choose a password and link an authenticator app.
+4. Administrators sign in at `/staff` and use **Setup** (voting times, positions and candidates with photos and who-can-vote rules, the voter roll, voucher codes, the two public keys), then request **Lock the election** under Approvals. A second administrator approves.
+
+This works exactly once: as soon as an organization exists, the page and the endpoint refuse. After setup, remove `BOOTSTRAP_TOKEN` from the environment.
+
+For the full install (database, settings, keys) see `docs/INSTALL.md`; for the committee, `docs/COMMITTEE_GUIDE.md`.
+
+**Alternative: from the terminal** (owner access to the database): `node server/staff-admin.mjs create-org ...`, `create-election --org <slug>`, then `invite ...` for at least two administrators (see the top of that file). Build the site with the printed `VITE_ELECTION_ID`. Then continue from step 4.
+
+## Counting the votes
+
+The committee can make the election keys and count the votes in a browser, on an offline computer, with one self-contained file: `cd packages/count && npm install && node build.mjs` writes `dist/count.html`. It does exactly what `ev keygen`, `ev tally` and `ev verify-results` do. Design and limits: `docs/COUNT_DESIGN.md`. Before a real election run `node packages/count/crosscheck.mjs`, which checks the page's code against `ev` with the real cryptography.
 
 ## Help assistant (optional)
 

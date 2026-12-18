@@ -7,6 +7,7 @@ if [ "${1:-up}" = down ]; then [ -f /tmp/live-api.pid ] && kill "$(cat /tmp/live
 [ -f /tmp/live-api.pid ] && kill "$(cat /tmp/live-api.pid)" 2>/dev/null || true
 dropdb --if-exists $DB; createdb $DB
 for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 $DB -f $f >/dev/null; done
+psql -X -q $DB -c "ALTER ROLE app_api PASSWORD 'devpass'" >/dev/null   # development/test only: the migration creates the account without a password
 E=$(psql -X -tA $DB <<'SQL' | head -1
 WITH o AS (INSERT INTO org.organizations(slug,name) VALUES ('bsit','BS IT Society') RETURNING id),
 e AS (INSERT INTO election.elections(org_id,status,opens_at,closes_at) SELECT id,'OPEN',now()-interval '1h',now()+interval '8h' FROM o RETURNING id),

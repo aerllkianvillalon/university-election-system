@@ -5,6 +5,7 @@ set -u; DB=evacc; B=http://127.0.0.1:3061; export STAFF_KEY=$(openssl rand -hex 
 ok() { if [ "$2" = "$3" ]; then echo "PASS $1"; else echo "FAIL $1 (got '$2', want '$3')"; F=1; fi; }
 dropdb --if-exists $DB 2>/dev/null; createdb $DB
 for f in db/migrations/shared/*.sql; do psql -X -q -v ON_ERROR_STOP=1 $DB -f $f >/dev/null 2>&1 || { echo "migration $f failed"; exit 1; }; done
+psql -X -q $DB -c "ALTER ROLE app_api PASSWORD 'devpass'" >/dev/null   # development/test only: the migration creates the account without a password
 export DATABASE_URL="postgresql:///$DB" PEPPER=p; CLI="node server/staff-admin.mjs"
 export REQUEST_KEY=r RECEIPT_KEY=c ELECTION_PUBKEY=$(openssl rand -base64 32) PORT=3061 DEBUG_API=1
 DB_API="postgresql://app_api:devpass@127.0.0.1/$DB"
